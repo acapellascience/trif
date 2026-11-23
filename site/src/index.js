@@ -240,6 +240,8 @@ export default {
     const moved = redirectFor(request.url);
     if (moved) return moved;
     const { pathname, searchParams } = new URL(request.url);
+    // (No /install.sh for now (Tim 11-23): a redirect to the newest release's file would run whatever was uploaded
+    // there. The no-Node installer comes back served from this site, with what it downloads checked.)
     if (pathname === '/report' && request.method === 'POST') return receiveReport(request, env);
     if (pathname === '/windows' && request.method === 'POST') return receiveSignup(request, env);
     if (request.method !== 'GET' && request.method !== 'HEAD') return respond('Method not allowed', 'text/plain', 405);

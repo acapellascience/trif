@@ -23,7 +23,7 @@ Phone mods are also kept the same on both devices. Start a mod on your phone, th
 1. Open the TRIF side panel and go to **Settings**.
 2. Scroll to the bottom, to **Connect a phone**.
 3. Click **Connect a phone**. A square code appears. It works for 5 minutes, for one phone.
-4. If the Mac asks whether to let `node` accept incoming network connections, click **Allow**. That's TRIF's helper. You'll only see this if your Mac's firewall is on.
+4. If the Mac asks whether to let `node` accept incoming network connections, click **Allow**. That's TRIF's helper, on TRIF's own copy of Node. You'll only see this if your Mac's firewall is on, and it may ask again after a TRIF update.
 
 **On the iPhone**
 1. Open TRIF and tap the robot (🤖) to open the chat.

@@ -19,6 +19,7 @@ import { DEMO_FILES, EXTENSION_FILES, homeWith, modScript, pageWith, panelHtml, 
 import { IMAGES } from './images.js';
 import { noteHasFile, notePage } from './notes.js';
 import { CLIP, CLIP_JS } from './clip.js';
+import { INSTALL_SH } from './install.js';
 
 const CSP = {
   'default-src': "'none'", 'script-src': "'self'", 'style-src': "'unsafe-inline'", 'connect-src': "'self'", 'img-src': "'self'",
@@ -49,6 +50,13 @@ const FORM_PAGE = { 'Referrer-Policy': 'same-origin' };
 const script = (body) => respond(body, 'text/javascript; charset=utf-8', 200, CACHE);
 const bodyType = (request) => (request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
 const notFound = () => respond('Not found', 'text/plain', 404);
+
+/** /install.sh: the script as release.js wrote it (`text`, or null before a release has one). GET and HEAD. */
+export function installer(request, text) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return respond('Method not allowed', 'text/plain', 405);
+  if (typeof text !== 'string' || !text.startsWith('#!/bin/sh\n')) return notFound();
+  return respond(request.method === 'HEAD' ? null : text, 'text/x-shellscript; charset=utf-8', 200, { 'Cache-Control': 'public, max-age=300' });
+}
 
 /** A side panel file from the extension's folder (ext/ in the ASSETS binding), if the panel uses it. */
 // (no-cache, with the asset's ETag: the browser asks again every time and gets a 304 when nothing changed.
@@ -240,8 +248,9 @@ export default {
     const moved = redirectFor(request.url);
     if (moved) return moved;
     const { pathname, searchParams } = new URL(request.url);
-    // (No /install.sh for now (Tim 11-23): a redirect to the newest release's file would run whatever was uploaded
-    // there. The no-Node installer comes back served from this site, with what it downloads checked.)
+    // The no-Node installer, served from this site's own code (install.js, written by release.js for each
+    // release): never a redirect to a release file, which would run whatever was last uploaded there.
+    if (pathname === '/install.sh') return installer(request, INSTALL_SH);
     if (pathname === '/report' && request.method === 'POST') return receiveReport(request, env);
     if (pathname === '/windows' && request.method === 'POST') return receiveSignup(request, env);
     if (request.method !== 'GET' && request.method !== 'HEAD') return respond('Method not allowed', 'text/plain', 405);

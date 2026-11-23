@@ -137,13 +137,24 @@ test('webmods.dev (the address before 0.2.0) redirects to the same place on tims
   assert.equal((await worker.fetch(new Request('https://timsrobot.com/'), e)).status, 200);
 });
 
-test('/install.sh is not a redirect to a release file (for now there is none)', async () => {
-  const [{ default: worker }] = await load();
+test('/install.sh is the site\'s own: install.js\'s script, never a redirect; a 404 before a release has one', async () => {
+  const [{ default: worker, installer }] = await load();
+  const { INSTALL_SH } = await import('../site/src/install.js');
   for (const method of ['GET', 'HEAD']) {
     const res = await worker.fetch(new Request('https://timsrobot.com/install.sh', { method }), env());
-    assert.notEqual(res.status, 302);
-    assert.equal(res.headers.get('Location'), null);
+    assert.equal(res.headers.get('Location'), null, 'no redirect');
+    assert.equal(res.status, INSTALL_SH ? 200 : 404);
   }
+  const script = "#!/bin/sh\nPACKAGE_SHA256='" + 'a'.repeat(64) + "'\n";
+  const res = installer(new Request('https://timsrobot.com/install.sh'), script);
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), script, 'the text as release.js wrote it');
+  assert.match(res.headers.get('Content-Type'), /^text\/x-shellscript/);
+  assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(await installer(new Request('https://timsrobot.com/install.sh', { method: 'HEAD' }), script).text(), '');
+  assert.equal(installer(new Request('https://timsrobot.com/install.sh', { method: 'POST' }), script).status, 405);
+  assert.equal(installer(new Request('https://timsrobot.com/install.sh'), '<html>').status, 404, 'only a shell script');
+  assert.equal((await worker.fetch(new Request('https://www.timsrobot.com/install.sh'), env())).headers.get('Location'), 'https://timsrobot.com/install.sh', 'www goes to the bare name first');
 });
 
 test('the home page\'s robot is the extension\'s shaded robot', async () => {

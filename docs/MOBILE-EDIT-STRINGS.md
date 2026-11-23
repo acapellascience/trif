@@ -1,5 +1,7 @@
 # Edit for mobile: the new strings (branch mobile-edit)
 
+**Approved 11-23 (functional copy, Tim delegated)**: the desktop strings below (the phone app's stay drafts).
+
 Every string people see that this branch adds, exact, for Tim's OK. None is approved yet. `{site}` and the
 like are filled in. How it works: docs/MOBILE-EDIT.md.
 

@@ -32,7 +32,7 @@ const MENU = {
   embeds: { hold: (site, args) => `can play videos this page links to, inside the page (from ${(args || []).map((a) => a.split('/')[0].replace(/^www\./, '')).join(', ')})`, built: true, soft: true },
   // (0.3.x: data from another server, fetched by TRIF outside the page, from the header's addresses only:
   // extension/loadpower.js has the rules, background.js loadForMod applies them)
-  load: { hold: (site, args) => `can load data from ${loadWords(args)}, without your cookies, and can't put what's on this page into those addresses`, built: true },
+  load: { hold: (site, args) => `can load data from ${loadWords(args)}, without your cookies. It can't put what's on this page into them, only choose which of them it loads, and when`, built: true },
   'rewrite-requests': { hold: (site, args) => `changes what ${site} receives from this page: ${(args || []).map(rewriteWords).join('; ')}`, built: true },
   'block-events': { hold: (site, args) => `can keep this site from seeing some of what you do here (${blockWords(args)}), so the site doesn't react to it`, built: true },
   'page-events': { hold: (site, args) => `can send this page's own code these signals: ${(args || []).join(', ')}`, built: true },

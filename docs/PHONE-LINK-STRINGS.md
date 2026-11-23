@@ -1,7 +1,7 @@
 # Phone link: the new strings (branch phone-link)
 
-Every string people see that this branch adds, exact, for Tim's OK. **None is approved yet**: they are drafts,
-used meanwhile. `{computer}`, `{phone}` and the like are filled in. How it works: docs/PHONE-LINK.md.
+Every string people see that this branch adds, exact, for Tim's OK. **The desktop's strings are approved, Tim
+11-23** (every desktop row, in Settings, the phone menu, the phone view, sync and renaming); the iPhone's are drafts, used meanwhile. `{computer}`, `{phone}` and the like are filled in. How it works: docs/PHONE-LINK.md.
 
 The desktop's section is built (round 9). Nothing on the iPhone shows its strings yet. Helper-made error texts: round 2's store makes three; round 5's remote run makes short ones for a bad page address, a missing page copy and things too big, which the app turns into its own words; round 6's `remote.js` adds four more of that kind, for `busy`, `no-agent`, `no-run` and a run that is still working, also the app's to put in its own words by their codes. Each round adds the strings its step shows.
 
@@ -16,8 +16,8 @@ approved, then can move into extension/explain.json so that `trif explain` knows
 | Where | String | Notes |
 |---|---|---|
 | The section's name (the label) | Connect a phone | |
-| The line under it | Your iPhone asks this computer's agent for mods. | new in round 9 (draft): the 6 to 9 word line. Always shown, on or off |
-| Behind the line's "i" (the explanation; "more" shows what follows the line) | Your iPhone asks this computer's agent for mods. TRIF on your iPhone sends the page you're on to your coding agent here, over your Wi-Fi, and gets a phone mod back to approve there. The agent works inside TRIF's sandbox, as in this chat, and writes phone mods only. Nothing here answers the network until you connect a phone. | new in round 9 (draft). It replaces round 1's draft for the line under the name: "TRIF on your iPhone can ask your coding agent on this computer to make phone mods, over your Wi-Fi. Off until you connect a phone." |
+| The line under it | Your phone asks this computer's agent for mods. | approved, Tim 11-23 ("phone", not "iPhone"): the 6 to 9 word line. Always shown, on or off |
+| Behind the line's "i" (the explanation; "more" shows what follows the line) | Your phone asks this computer's agent for mods. TRIF on your phone sends the page you're on to your coding agent here, over your Wi-Fi, and gets a phone mod back to approve there. The agent works inside TRIF's sandbox, as in this chat, and writes phone mods only. Nothing here answers the network until you connect a phone. | approved, Tim 11-23 ("phone", not "iPhone"). It replaces round 1's draft for the line under the name: "TRIF on your iPhone can ask your coding agent on this computer to make phone mods, over your Wi-Fi. Off until you connect a phone." |
 | The button | Connect a phone | turns the link on if it was off, opens the pairing window and shows the QR code |
 | Over the QR code | Scan this with your phone’s camera. (Tim 11-23: the camera opens TRIF's trif://pair link; was "Scan this with TRIF on your iPhone: More, then My computer.") | |
 | Under it | Good for 5 minutes, for one phone. | |

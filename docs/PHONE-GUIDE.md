@@ -113,4 +113,5 @@ If one side deleted a mod while the other edited it, the edit wins and the mod c
 
 - **Only paired phones can connect.** Everything between them is encrypted with keys made during pairing.
 - **The Mac listens only while a phone is paired** (or a code is showing) and the switch is on.
+- While it listens, it listens on every network your Mac is on, not only your home Wi-Fi. On a café's Wi-Fi or a VPN, others there can see that your Mac has TRIF's phone link on, but only your paired phone can connect. To close it while you're away, turn off **Let connected phones reach this computer**.
 - **The agent on your Mac works inside TRIF's sandbox** and writes phone mods only. It can't touch your desktop mods.

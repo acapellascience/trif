@@ -74,8 +74,8 @@ panel shows "It <fact>." and `trif status` "it <fact>".
   @powers search-box https://www.example.com/search?q={query}** · **search-box: "{value}" isn't an address** ·
   **search-box: "{value}" needs to be an http(s) address with {query} in it** · **search-box: {host} isn't
   this mod's site: a search box searches the site it's on** · **the {name} power takes nothing after its name**
-- A mod (trif errors; agent-facing, though the mod's error badge shows it: 11-23, a
-  draft for Tim there): **a filter may only take things out, reorder a list's items or move whole items intact,
+- A mod (trif errors; agent-facing, though the mod's error badge shows it: 11-23,
+  approved, Tim 11-23): **a filter may only take things out, reorder a list's items or move whole items intact,
   and {why}: TRIF kept what the site sent**, where {why} is **{value} at {place} isn't what the site sent there**
   / **the field "{name}" at {place} isn't in what the site sent there** / **{value} at {place}[{n}] isn't one
   of the site's items there, nor a whole item it sent elsewhere** / **it was too deep to check**; **a filter returns the data itself, not a promise: TRIF kept what the

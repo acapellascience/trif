@@ -1,5 +1,7 @@
 # Screenshots without access to every site: words people see (drafts, branch capture-grant)
 
+**Approved 11-23 (functional copy, Tim delegated)**: every string below.
+
 TRIF has only the sites the user turned it on for, and Chrome, Edge and Firefox let it take a screenshot of a tab
 only after the user clicks TRIF's robot on that tab or presses TRIF's shortcut there (activeTab). The browser takes
 that back when the tab goes to another site (Firefox: any new page), when the tab closes and when the browser

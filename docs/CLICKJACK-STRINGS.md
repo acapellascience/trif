@@ -1,5 +1,7 @@
 # The clickjacking guard: the new strings (branch clickjack-guard, for 0.3.2)
 
+**Approved 11-23 (functional copy, Tim delegated)**: every string below.
+
 Every string people see when TRIF's clickjacking guard (extension/runtime.js `clickGuard`; RT-3 in
 docs/SANDBOX-TIER-NOTES.md) stops a click, exact. **Awaiting Tim.** None of them names a coding agent.
 

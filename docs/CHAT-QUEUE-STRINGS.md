@@ -1,5 +1,7 @@
 # Messages sent while the agent works: the new strings (branch chat-queue)
 
+**Approved 11-23 (functional copy, Tim delegated)**: every desktop string below.
+
 **Drafts for Tim (2026-11-18).** Tim's ask: in the panel's chat, send another message while the agent works and
 have it go when the agent is done, or push it in now if it's important. All in `extension/sidepanel.js`
 `QUEUE_WORDS` (one table, so a change is one line).

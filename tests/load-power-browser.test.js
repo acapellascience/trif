@@ -125,7 +125,7 @@ page.body.append(pre);
     await h.E((id) => chrome.tabs.remove(id), feedTab);
     // both held: the boxed mod for its power (its line names the feed), the free one for what it sends
     const held = await waitFor('the boxed mod held', async () => { const s = await status(); const a = s.mods.find((m) => m.id === 'example.com/archive'); const f = s.mods.find((m) => m.id === 'example.com/free-fetch'); return a && a.held && f && { a, f }; }, 30000);
-    assert.ok(held.a.held.facts.some((f) => /^can load data from feed\.test \(\/api\/feed, \/api\/redirect\), nope\.test \(\/api\/feed\), without your cookies, and can't put what's on this page into those addresses$/.test(f)), JSON.stringify(held.a.held.facts));
+    assert.ok(held.a.held.facts.some((f) => /^can load data from feed\.test \(\/api\/feed, \/api\/redirect\), nope\.test \(\/api\/feed\), without your cookies. It can't put what's on this page into them, only choose which of them it loads, and when$/.test(f)), JSON.stringify(held.a.held.facts));
     assert.deepEqual(held.a.loadSites, ['feed.test', 'nope.test']);
     assert.deepEqual(held.a.loadMissing, ['nope.test'], 'the row would ask for nope.test');
     for (const m of [held.a, held.f]) if (m.held) { const r = await cli(['approve', m.id]); assert.equal(r.code, 0, r.stderr + r.stdout); }

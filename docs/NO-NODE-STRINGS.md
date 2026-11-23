@@ -1,6 +1,7 @@
-# No-Node: text people see (drafts for Tim)
+# No-Node: text people see
 
-Nothing here is live yet. Each line: where it shows, today's text, the draft.
+**Approved 11-23 (functional copy, Tim delegated)**: every draft below; the install command itself is Tim's
+choice of 11-17. Each line: where it shows, the text before, the draft (now the text).
 
 | Where | Today | Draft |
 |---|---|---|

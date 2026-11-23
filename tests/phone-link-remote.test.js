@@ -400,3 +400,91 @@ test('the result is the run\'s own phone twin\'s mods: no other folder, no link,
   assert.deepEqual(resultOf(ws, 'res.example', [], changed), { mods: [], removed: [] }, 'a scope that isn\'t a phone twin has no result');
   assert.deepEqual(resultOf(ws, 'phone~res.example', [], undefined), { mods: [], removed: [] });
 });
+
+// Tim, 2026-11-22: "Agent on this site: Off" on the
+// computer holds for a run a paired phone starts. The helper knows the level from what the browsers last said
+// (the user's choices and the sensitive list: sitecombos.js agentOffAt), never from the phone.
+test('"Agent on this site: Off" on the computer holds for a phone\'s run: no page copy, no phone commands, a free mod held', async () => {
+  const combos = require('../helper/lib/sitecombos');
+  const { updateHeld, loadHeld } = require('../helper/lib/held');
+  const { scanMods } = require('../helper/lib/mods');
+  const ws = P.workspace(home);
+  // What a browser said: the user set off.example to Off; mail.example is on its sensitive list; they raised raised.example, which is on it too.
+  combos.saveSwitches(home, 'chrome:test', [], [], null, { hidden: [], shown: [], sensitive: ['mail.example', 'raised.example'] }, { 'off.example': 'off', 'raised.example': 'run', 'JUNK': 'off', 'x.example': 'everything' });
+  assert.deepEqual(combos.loadSwitches(home)['chrome:test'].agentSites, { 'off.example': 'off', 'raised.example': 'run' });
+  for (const [host, off] of [['off.example', true], ['www.off.example', true], ['m.off.example', true], ['mail.example', true], ['inbox.mail.example', true], ['raised.example', false], ['x.com', false], ['notoff.example', false]]) {
+    assert.equal(combos.agentOffAt(home, host), off, host);
+  }
+  updateHeld(ws, scanMods(sites).mods, runs.scopes()); // (what's there now is as it was: seen)
+
+  const C = await connect(generateKeyPair(), 'Phone Off');
+  const started = await C.request(startMsg({ url: 'https://m.off.example/inbox', prompt: 'PAUSE:offgo WRITE OFFRUN a bar', page: '<main>PRIVATE LETTER</main>', shot: JPEG.toString('base64'), agentLevel: 'run', agentOff: false }));
+  assert.equal(started.t, 'run.started');
+  assert.equal(started.agentOff, true, 'the phone is told');
+  const call = await callOf('OFFRUN');
+  const run = runs.byToken(call.env.TRIF_RUN_TOKEN);
+  assert.equal(run.agentLevel, 'off');
+  assert.equal(run.scope, 'phone~off.example');
+  // Nothing of the page: no file in the run's screenshots folder, nothing in its context, nothing kept in the run.
+  assert.deepEqual(call.seen, {});
+  assert.equal(run.remote.page, null);
+  assert.equal(run.remote.shot, null);
+  assert.deepEqual(run.remote.files, { page: null, shot: null });
+  assert.doesNotMatch(call.context + call.prompt, /PRIVATE LETTER|cleaned copy of the page|phone-page-|phone-screenshot-/);
+  assert.match(call.context, /"Agent on this site" is Off for this site on the user's computer/);
+  assert.match(call.context, /`trif phone page`, `trif phone try` and `trif phone screenshot` are refused/);
+  assert.doesNotMatch(call.context, /To reach the phone's page/);
+  // The commands that read the phone's page: refused before anything is asked of the phone.
+  let asked = 0;
+  for (const cmd of R.REMOTE_TOOLS.keys()) {
+    await assert.rejects(R.remoteCommand(run, cmd, { id: 'bottom-bar' }, () => { asked++; return { text: 'the page' }; }), (e) => e.code === 'agent-off' && /"Agent on this site" is Off/.test(e.message), cmd);
+    assert.throws(() => R.toolRequest(run, cmd, { id: 'bottom-bar' }), (e) => e.code === 'agent-off', cmd);
+    await assert.rejects(remote.tool(run, cmd, { id: 'bottom-bar' }), (e) => e.code === 'agent-off', `${cmd}, through the link`);
+  }
+  assert.equal(asked, 0);
+  go('offgo');
+  await ended(started.runId);
+  // The free mod it wrote is in the computer's phone twin, and held as a side-panel run's would be there.
+  const held = updateHeld(ws, scanMods(sites).mods, runs.scopes());
+  assert.ok(held['phone~off.example/bottom-bar'], JSON.stringify(Object.keys(held)));
+  assert.ok(JSON.stringify(held['phone~off.example/bottom-bar']).includes('agent-off-free'));
+  assert.equal(loadHeld(home)['phone~off.example/bottom-bar'].agentLevel, 'off');
+
+  // A site that isn't Off, the same phone, the same words: the page copy as before, and nothing said of Off.
+  const plain = await C.request(startMsg({ url: 'https://raised.example/', prompt: 'PAUSE:ongo ONRUN look', page: '<main>a page</main>' }));
+  assert.equal(plain.agentOff, undefined);
+  const call2 = await callOf('ONRUN');
+  assert.deepEqual(Object.keys(call2.seen), [`phone-page-${plain.runId}.txt`]);
+  assert.equal(runs.byToken(call2.env.TRIF_RUN_TOKEN).agentLevel, null);
+  assert.doesNotMatch(call2.context, /is Off for this site/);
+  go('ongo');
+  await ended(plain.runId);
+
+  // The panel changes it between two reports of the mods (host.js `siteSettings`): the next run goes by it.
+  assert.equal(combos.saveSiteSettings(home, 'chrome:test', { agentSites: { 'off.example': 'look', 'raised.example': 'off' } }), true);
+  assert.deepEqual([combos.agentOffAt(home, 'off.example'), combos.agentOffAt(home, 'raised.example'), combos.agentOffAt(home, 'mail.example')], [false, true, true], 'the sensitive list it said before is kept');
+  // Off in any browser is Off; a browser that never said its choices (an older extension) says nothing.
+  combos.saveSwitches(home, 'firefox:test', [], [], null, { hidden: [], shown: [], sensitive: [] }, { 'off.example': 'off' });
+  combos.saveSwitches(home, 'safari:old', [], [], null, { hidden: [], shown: [], sensitive: ['old.example'] });
+  assert.deepEqual([combos.agentOffAt(home, 'off.example'), combos.agentOffAt(home, 'old.example')], [true, false]);
+  // The helper's own word alone: a start with no level is a run with none, and a page is still wanted.
+  assert.throws(() => R.remoteStart({ phone: { id: C.id, name: 'x' } }, { url: 'https://x.com/', prompt: 'hi' }), /no copy of the page/);
+  const off = R.remoteStart({ phone: { id: C.id, name: 'x' }, agentLevel: 'off' }, { url: 'https://x.com/', prompt: 'hi' });
+  assert.deepEqual([off.args.agentLevel, off.remote.page, off.remote.agentOff], ['off', null, true]);
+  assert.equal(R.remoteStart({ phone: { id: C.id, name: 'x' }, agentLevel: 'look' }, { url: 'https://x.com/', prompt: 'hi', page: 'p' }).args.agentLevel, undefined);
+  for (const b of ['chrome:test', 'firefox:test', 'safari:old']) combos.saveSiteSettings(home, b, { agentSites: {} });
+});
+
+test('the helper\'s "Agent on this site" level is the extension\'s, host for host', async () => {
+  const A2 = await import(require('url').pathToFileURL(path.join(__dirname, '..', 'extension', 'agentsites.js')).href);
+  const V = require('../helper/lib/visibility');
+  const sites = { 'google.com': 'run', 'mail.google.com': 'look', 'paypal.com': 'run', 'github.io': 'run', 'example.co.uk': 'off', 'x.com': 'look' };
+  const list = A2.sensitiveList(null);
+  const sensitive = list.map((x) => x.pattern);
+  for (const host of ['google.com', 'maps.google.com', 'mail.google.com', 'inbox.mail.google.com', 'docs.google.com', 'www.paypal.com', 'paypal.com', 'online.bankofamerica.com', 'mybank.ca', 'secure.example.bank',
+    'claude.ai', 'tim.github.io', 'github.io', 'a.b.example.co.uk', 'example.co.uk', 'x.com', 'api.x.com', 'WWW.X.com', 'nothing.example', 'localhost', '']) {
+    assert.equal(V.agentLevelFor(host, { sites: V.cleanAgentSites(sites), sensitive }), A2.agentLevel(host, { sites: A2.normalizeAgentSites(sites), sensitive: null }).level, host || '(none)');
+  }
+  assert.equal(V.cleanAgentSites('off'), null);
+  assert.equal(V.agentLevelFor('mail.google.com', {}), 'ask', 'with no list said, nothing is known to be sensitive');
+});

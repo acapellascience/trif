@@ -148,7 +148,8 @@ test('the answer: JSON or text only, up to 2 MB (said or streamed), and never on
   assert.deepEqual(await readLoad(response({ type: 'text/plain', chunks: ['{"a":1}'] }), { ...o, as: 'json' }), { status: 200, ok: true, type: 'json', data: { a: 1 } });
   assert.deepEqual(await readLoad(response({ status: 404, type: 'text/html', chunks: ['<p>no</p>'] }), o), { status: 404, ok: false, type: 'text', data: '<p>no</p>' });
   await assert.rejects(readLoad(response({ chunks: ['not json'] }), o), /isn't JSON/);
-  // (another site, after a redirect: refused, the answer thrown away; the same site's other path is fine)
+  // (no redirect is followed, guards.test.js; were an answer to come from another site all the
+  // same, it's refused, thrown away unread)
   const away = response({ url: 'https://evil.example/steal' });
   await assert.rejects(readLoad(away, o), /sent it on to another site \(https:\/\/evil\.example\)/);
   assert.ok(away.cancelled, 'its body isn\'t read');

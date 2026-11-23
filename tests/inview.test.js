@@ -70,7 +70,8 @@ const PAGE = {
 test('inViewNote: header, page and tab, viewport and scroll, the screenshot, the selection, the outline, footer', () => {
   const n = V.inViewNote(PAGE, { tabId: 77, shot: '/s/x.com/in-view-1.jpg' });
   const lines = n.split('\n');
-  assert.equal(lines[0], V.IN_VIEW_HEADER);
+  assert.equal(lines.shift(), V.IN_VIEW_HEADER);
+  assert.equal(lines[0], V.IN_VIEW_FROM_PAGE); // (whose words the note is)
   assert.equal(lines[1], 'Page: https://x.com/home (“Home / X”), tab 77');
   assert.equal(lines[2], 'Viewport: 1280×720 CSS px, scrolled to y 4210 of 48000; 2 device px per CSS px.');
   assert.equal(lines[3], 'Screenshot of exactly this viewport: /s/x.com/in-view-1.jpg');

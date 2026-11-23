@@ -11,6 +11,8 @@
 //
 // Pure functions, shared by background.js, the side panel and tests/agentsites.test.js.
 
+import { inSite } from './psl.js';
+
 export const AGENT_LEVELS = ['off', 'look', 'run'];
 
 // The sensitive list TRIF starts with: [pattern, why]. A pattern is a host (and its subdomains), or with
@@ -41,6 +43,11 @@ export const SENSITIVE_DEFAULT = [
   ['login.gov', 'a government account'], ['id.me', 'a government account'], ['account.gov.uk', 'a government account'],
   ['tax.service.gov.uk', 'a government account'], ['access.service.gov.uk', 'a government account'], ['my.gov.au', 'a government account'],
   ['ato.gov.au', 'a government account'], ['ird.govt.nz', 'a government account'], ['realme.govt.nz', 'a government account'],
+  // (the sign-in services, and github.com: an account's own pages, its password and recovery, its keys and tokens.
+  // Tim's yes of 2026-11-23. No reason's words yet: the panel says "on your list of sensitive sites" for an
+  // empty one, and the words for each are Tim's to give)
+  ['accounts.google.com', ''], ['myaccount.google.com', ''], ['login.microsoftonline.com', ''], ['login.live.com', ''],
+  ['account.microsoft.com', ''], ['appleid.apple.com', ''], ['account.apple.com', ''], ['github.com', ''],
 ];
 
 /** A host as the setting names it: lower case, without a leading www. */
@@ -94,7 +101,8 @@ export function agentLevel(hostOrUrl, { sites = {}, sensitive = null } = {}) {
   const labels = site.split('.');
   for (let i = 1; i < labels.length - 1; i++) {
     const parent = labels.slice(i).join('.');
-    if (sites[parent]) return { level: sites[parent], by: 'user', site, from: parent };
+    // (a parent in the same site: the choice for github.io's own page isn't one for tim.github.io, psl.js)
+    if (sites[parent] && inSite(site, parent)) return { level: sites[parent], by: 'user', site, from: parent };
   }
   return { level: 'ask', by: 'default', site };
 }

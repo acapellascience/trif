@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const P = require('./paths');
+const { LINE_END } = require('./log');
 
 const LOG_TAIL_BYTES = 256 * 1024;
 const MAX_LOG_LINES = 15;
@@ -83,7 +84,8 @@ function logProblems(logFile, { max = MAX_LOG_LINES, now = Date.now() } = {}) {
     const t = Date.parse(m[1]);
     if (!(t > now - LOG_WINDOW_MS)) continue;
     // (scrubbed before it's cut: a cut through an address or a key would leave a piece no pattern knows)
-    const message = scrub(`${m[2]} ${m[3]}`).slice(0, 300);
+    // (up to the first line end there was in it, log.js LINE_END: as when the rest was on lines of its own)
+    const message = scrub(`${m[2]} ${m[3].split(LINE_END)[0]}`).slice(0, 300);
     const key = message.replace(MOD_ID, '<mod>').replace(/\b([a-z]*)\d+\b/gi, '$1N');
     const g = groups.get(key) || { message, count: 0, example: (message.match(MOD_ID) || [])[0] || null };
     g.count++;

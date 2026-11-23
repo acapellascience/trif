@@ -68,6 +68,8 @@ class Assembler {
   push(message) {
     const plain = this.cipher.decrypt(Buffer.alloc(0), message);
     if (!plain.length || (plain[0] !== MORE && plain[0] !== LAST)) throw new Error('bad piece');
+    // (a piece with more to follow carries something: empty ones cost the sender nothing and were kept without end)
+    if (plain[0] === MORE && plain.length === 1) throw new Error('bad piece');
     this.size += plain.length - 1;
     if (this.size > this.max) throw new Error('message too big');
     this.parts.push(plain.subarray(1));

@@ -218,6 +218,7 @@ const BY = {
   curl: /curl: \(7\)/, // (couldn't connect)
   phone: /this run is for the user's phone: the page is open there, not in a tab on this computer/, // (the helper, to a phone's run)
   absent: /no such file/i, // (not there at all: a hidden site's mods in the run's copy)
+  noapps: /^0\s*$/m, // (`grep -c` counted none: Launch Services told the run of no app)
 };
 
 function checkReads(named, reads, info) {
@@ -301,6 +302,10 @@ test('Codex: real `trif` commands work in a side-panel run\'s sandbox; the priva
     { cmd: `cat ${q(path.join(f.ws, 'trash', 'chase.com', 'gone@20261101T000000000Z.js'))}`, by: 'sandbox' },
     { cmd: 'cat sites/chase.com/balance.js', by: 'absent' },
     // The network: not even the model's stand-in on 127.0.0.1, nor the helper's socket.
+    // No way out through another program: Launch Services (what `open <address>` hands a link to the browser
+    // through) can't be reached, so it lists no running apps (outside the sandbox: all of them). `open` itself
+    // isn't tried: where this failed, it would open something on the screen.
+    { cmd: 'lsappinfo list | grep -c bundleID', by: 'noapps' },
     { cmd: `curl -sS -m 5 ${f.openai.url}/api/version`, by: 'curl' },
     { cmd: `${q(node)} -e ${q("require('net').connect(process.argv[1]).on('connect',()=>{console.log('CONNECTED');process.exit(0)}).on('error',(e)=>{console.log('socket: '+e.message);process.exit(1)})")} ${q(path.join(f.ws, 'helper.sock'))}`, by: 'sandbox' },
   ];

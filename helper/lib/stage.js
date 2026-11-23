@@ -13,6 +13,11 @@
 //   sites/<other site>/...   every file but files/, to read: the sandboxes make these folders read-only, and
 //                            a change found in one anyway isn't copied.
 //   sites/<new folder>/      a folder for another site the run makes (as today, its mods are held).
+// From all-sites/ and from a new folder, only mods go to the mods folder: sites/<folder>/<mod>.js, as the scanner
+// takes it and can load it (mods.js), so that held.js judges each. Every later chat's copy has what's in those
+// two, whatever its site: notes, tests and data the run leaves there stay in its copy. And a change that
+// would stop a mod that loads from loading isn't copied over it, there or in the run's own folder: the scanner
+// would drop the mod and held.js forget it, with nothing waiting, though the run may not delete it (_keptOut).
 // Not there at all: another site whose mods chats on other sites may not read (visibility.js: the user's
 // choice, off by default for a sensitive site), its phone twin with it.
 // Never copied either way: links, files with other names (hard links), names TRIF doesn't take
@@ -20,11 +25,13 @@
 // directly in sites/, and .git and node_modules folders.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { scopeFor, scopeOf, isPhoneSite, phoneBase } = require('./scope');
 const { within, ignoresCase, unsafeName, badName } = require('./pathcheck');
 const { hiddenFrom } = require('./visibility');
+const { buildMod, planMods } = require('./mods');
 
 const ALL_SITES = 'all-sites';
 // Files an agent reads as instructions for the folder they're in (runs.js instructionFiles).
@@ -54,7 +61,10 @@ function ownFolder(name, scope, splits = []) {
  */
 function ownTwin(name, scope, splits = []) {
   if (!isPhoneSite(name) || !isPhoneSite(scope)) return false;
-  return scopeOf(phoneBase(name), [...splits, phoneBase(scope)]) === phoneBase(scope);
+  const base = phoneBase(scope);
+  // (as ownFolder: the scope counts as a site of its own only when it isn't its registrable site already, or a
+  // run on substack.com would own every phone~<someone>.substack.com)
+  return scopeOf(phoneBase(name), [...splits, ...(base !== scopeFor(base) ? [base] : [])]) === base;
 }
 
 // Why a path under sites/ (`parts`: its names) is never staged, or ''.
@@ -104,57 +114,98 @@ function plainUnder(root, rel, ci) {
   return within(real, want, { ci, orEqual: true }) && within(want, real, { ci, orEqual: true });
 }
 
+// (opened to read only what's there to read: a FIFO put where a file was would hold the helper's one thread until
+// something wrote to it; with O_NONBLOCK it opens at once and isn't a file)
+const READ_FLAGS = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK || 0);
+const dirOf = (rel) => (path.dirname(rel) === '.' ? '' : path.dirname(rel));
+// (a path of the run's copy as the log shows it: the run chooses its files' names, and a line break in one would
+// start a line of its own in the helper's log, which the problem report reads back)
+const cleaned = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '?');
+const shownRel = (rel) => cleaned(String(rel).split(path.sep).join('/')).slice(0, 300);
+
 /**
- * A file's bytes, only if it's a plain file with one name, reached through plain folders from `root` (a
- * real path): opened without following a link, then its real path checked and matched to what was opened.
- * Throws otherwise. (The run can swap a folder of its copy for a link, or make a hard link there to a file
- * it may not read: the helper, which no sandbox limits, mustn't read through either.)
+ * Runs `fn(at)` from inside the folder `root`/`relDir`, where `at(name)` is a file's name there, with no folder
+ * left on the way to it. A run writes its copy, and Codex runs any command in its sandbox: it can swap a folder
+ * of the copy for a link between any two of the helper's file calls, and "check the path, then use the path" loses
+ * that race (the check sees the folder, the write goes through the link, to wherever the helper may write: TRIF's
+ * own code, another site's mods). So the helper goes into the folder (chdir, which holds on to the folder itself,
+ * wherever its name points afterwards), asks the system where that is (the folder's real place: `root` is a real
+ * path), and only then touches names in it. A link's target is another place: refused before anything is touched.
+ * Synchronous, and the helper's own folder is put back before anything else runs. (Windows: by path, as before;
+ * its runs are fenced otherwise.)
  */
-function readPlain(root, rel, ci) {
-  const file = path.join(root, rel);
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+function inFolder(root, relDir, ci, fn) {
+  const want = relDir ? path.join(root, relDir) : root;
+  if (process.platform === 'win32') return fn((name) => path.join(want, name));
+  let back = null;
+  try { back = process.cwd(); } catch { /* the helper's own folder is gone: the home folder after */ }
+  process.chdir(want);
   try {
-    const st = fs.fstatSync(fd);
-    if (!st.isFile()) throw new Error('not a file');
-    if (st.nlink > 1) throw new Error('a file with more than one name (a hard link)');
-    if (!plainUnder(root, rel, ci)) throw new Error('reached through a link');
-    const rst = lstatOrNull(file);
-    if (!rst || rst.ino !== st.ino || rst.dev !== st.dev) throw new Error('changed while it was read');
-    return { buf: fs.readFileSync(fd), st };
-  } finally { fs.closeSync(fd); }
-}
-
-// Makes the folders of `rel` under `root` (real), each a plain folder: a link or a file on the way refuses.
-function plainFolders(root, rel) {
-  let dir = root;
-  for (const p of rel.split(path.sep).slice(0, -1)) {
-    dir = path.join(dir, p);
-    const st = lstatOrNull(dir);
-    if (!st) fs.mkdirSync(dir);
-    else if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${path.relative(root, dir)} isn't a folder`);
+    const here = process.cwd();
+    if (!(within(here, want, { ci, orEqual: true }) && within(want, here, { ci, orEqual: true }))) throw new Error('reached through a link');
+    return fn((name) => name);
+  } finally {
+    try { process.chdir(back || os.homedir()); } catch { try { process.chdir(path.parse(want).root); } catch { /* stays */ } }
   }
-  return dir;
 }
 
-/** Writes `buf` as `root`/`rel` (a new file, then renamed into place), never through a link. */
+/**
+ * A file's bytes, only if it's a plain file with one name, in a folder reached through plain folders from `root`
+ * (a real path): opened from inside its folder (inFolder), without following a link. Throws otherwise. (The run
+ * can swap a folder of its copy for a link, or make a hard link there to a file it may not read: the helper,
+ * which no sandbox limits, mustn't read through either.) `max`: bytes, refused beyond.
+ */
+function readPlain(root, rel, ci, { max = Infinity } = {}) {
+  return inFolder(root, dirOf(rel), ci, (at) => {
+    const fd = fs.openSync(at(path.basename(rel)), READ_FLAGS);
+    try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile()) throw new Error('not a file');
+      if (st.nlink > 1) throw new Error('a file with more than one name (a hard link)');
+      if (st.size > max) throw Object.assign(new Error('too big'), { tooBig: true });
+      return { buf: fs.readFileSync(fd), st };
+    } finally { fs.closeSync(fd); }
+  });
+}
+
+// Makes the folders of `rel` under `root` (real), each a plain folder, each made from inside the one above it:
+// a link or a file on the way refuses.
+function plainFolders(root, rel, ci) {
+  let dir = '';
+  for (const p of rel.split(path.sep).slice(0, -1)) {
+    inFolder(root, dir, ci, (at) => {
+      const st = lstatOrNull(at(p));
+      if (!st) fs.mkdirSync(at(p));
+      else if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${path.join(dir, p)} isn't a folder`);
+    });
+    dir = path.join(dir, p);
+  }
+  return path.join(root, dir);
+}
+
+/** Writes `buf` as `root`/`rel` (a new file, then renamed into place, both from inside its folder), never through a link. */
 function writePlain(root, rel, buf, ci) {
-  const dir = plainFolders(root, rel);
-  const target = path.join(root, rel);
-  const st = lstatOrNull(target);
-  if (st && !st.isFile()) throw new Error('not a file there');
-  const tmp = path.join(dir, `.trif-stage-${crypto.randomBytes(6).toString('hex')}.tmp`);
-  fs.writeFileSync(tmp, buf, { flag: 'wx', mode: 0o644 });
-  // (the folder swapped for a link meanwhile: the new file isn't where it should be)
-  if (!plainUnder(root, path.dirname(rel) === '.' ? '' : path.dirname(rel), ci)) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } throw new Error('reached through a link'); }
-  fs.renameSync(tmp, target);
+  plainFolders(root, rel, ci);
+  inFolder(root, dirOf(rel), ci, (at) => {
+    const name = path.basename(rel);
+    const st = lstatOrNull(at(name));
+    if (st && !st.isFile()) throw new Error('not a file there');
+    const tmp = `.trif-stage-${crypto.randomBytes(6).toString('hex')}.tmp`;
+    fs.writeFileSync(at(tmp), buf, { flag: 'wx', mode: 0o644 });
+    try { fs.renameSync(at(tmp), at(name)); } catch (e) { try { fs.unlinkSync(at(tmp)); } catch { /* ignore */ } throw e; }
+  });
 }
 
 function removePlain(root, rel, ci) {
-  const st = lstatOrNull(path.join(root, rel));
-  if (!st) return;
-  if (!st.isFile() && !st.isSymbolicLink()) throw new Error('not a file');
-  if (!plainUnder(root, path.dirname(rel) === '.' ? '' : path.dirname(rel), ci)) throw new Error('reached through a link');
-  fs.unlinkSync(path.join(root, rel));
+  try {
+    inFolder(root, dirOf(rel), ci, (at) => {
+      const name = path.basename(rel);
+      const st = lstatOrNull(at(name));
+      if (!st) return;
+      if (!st.isFile() && !st.isSymbolicLink()) throw new Error('not a file');
+      fs.unlinkSync(at(name));
+    });
+  } catch (e) { if (e.code !== 'ENOENT') throw e; /* its folder is gone already */ }
 }
 
 function copyTree(from, to) {
@@ -225,7 +276,7 @@ class Stage {
     for (const [rel, st] of this._walkLive()) {
       let buf;
       try { buf = this._readLive(rel, st); } catch { continue; }
-      plainFolders(this.sites, rel);
+      plainFolders(this.sites, rel, this.ci);
       fs.writeFileSync(path.join(this.sites, rel), buf, { flag: 'wx', mode: 0o644 });
       const h = sha1(buf);
       const cst = lstatOrNull(path.join(this.sites, rel));
@@ -263,7 +314,7 @@ class Stage {
   }
 
   _readLive(rel, st) {
-    const fd = fs.openSync(path.join(this.liveReal, rel), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const fd = fs.openSync(path.join(this.liveReal, rel), READ_FLAGS);
     try {
       const fst = fs.fstatSync(fd);
       if (!fst.isFile() || (st && (fst.ino !== st.ino || fst.dev !== st.dev))) throw new Error('changed');
@@ -298,23 +349,87 @@ class Stage {
   _refuse(rel, why) {
     if (this.refused.get(rel) === why) return;
     this.refused.set(rel, why);
-    this.logger.warn(`run copy ${path.basename(this.dir || this.dirPath)}: sites/${rel.split(path.sep).join('/')} not copied to the mods folder: ${why}`);
+    this.logger.warn(`run copy ${path.basename(this.dir || this.dirPath)}: sites/${shownRel(rel)} not copied to the mods folder: ${why}`);
   }
 
-  // Why the run's change to `rel` isn't copied to the mods folder, or ''.
-  _pushRefused(rel) {
+  // Why the run's change to `rel` isn't copied to the mods folder, or ''. `gone`: the change is that it deleted it.
+  _pushRefused(rel, gone = false) {
     const parts = rel.split(path.sep);
     const why = nameRefused(parts);
     if (why) return why;
     const site = parts[0];
     if (this.twinOnly) return ownTwin(site, this.scope, this.splits) ? '' : `a run for a phone writes its phone twin's folder only, not ${site}/`;
-    if (ownFolder(site, this.scope, this.splits) || this.newFolders.has(site)) return '';
-    // (a phone view's run, scope phone~x.com: no all-sites/, desktop folder or new folder either, ownFolder)
-    if (isPhoneSite(this.scope)) return `a phone view's run writes its phone twin's folder only (sites/${this.scope}/), not ${site}/`;
-    if (this.otherAtStart.has(site)) return `${site} is another site's folder`;
-    const st = lstatOrNull(path.join(this.liveReal, site));
-    if (st) return `${site} is another site's folder`; // (made meanwhile, not by this run)
+    // (a site whose mods this run may not read: nothing of the run's goes there either, a folder that isn't there
+    // yet included: a file planted in its files/ would be in front of the next chat on that site)
+    if (this.hidden(site)) return `${site} is another site's folder`;
+    if (!ownFolder(site, this.scope, this.splits) && !this.newFolders.has(site)) {
+      // (a phone view's run, scope phone~x.com: no all-sites/, desktop folder or new folder either, ownFolder)
+      if (isPhoneSite(this.scope)) return `a phone view's run writes its phone twin's folder only (sites/${this.scope}/), not ${site}/`;
+      if (this.otherAtStart.has(site)) return `${site} is another site's folder`;
+      const st = lstatOrNull(path.join(this.liveReal, site));
+      if (st) return `${site} is another site's folder`; // (made meanwhile, not by this run)
+    }
+    // (all-sites/, and a folder this run makes for another site: mod files only. A file that isn't one (in files/,
+    // a `_` file, notes) is held by nothing, and every later chat's copy would have it. Deleting one that was
+    // there goes as it did, to the trash: nothing is left for anyone by that.)
+    if (this._shared(site) && !gone && !this._modOf(rel)) {
+      return `${site === ALL_SITES ? `${site}/` : `${site}/ is a folder for another site, which`} takes only mod files from a chat (sites/${site}/<mod>.js): keep notes, tests and data in this chat's own folder, sites/${this.scope}/`;
+    }
     return '';
+  }
+
+  // The first of a path's names (`parts`, under sites/) that the mods folder has under another spelling, or ''.
+  // Where the volume takes two spellings for one name (APFS: EVIL.com is evil.com, GUARD.js is guard.js), the
+  // run's copy can name the user's file by its other one. Written there it would replace that file as a new one
+  // of the run's: _keptOut wouldn't see the mod it replaces, and held.js, which knows the run's changes by their
+  // names (`written`), would take the change for someone else's, so a mod of the run's for another site would
+  // run without waiting. (What's there, by the system's own answer; how it's spelled, by the folder's list.)
+  _otherSpelling(parts) {
+    let dir = this.liveReal;
+    for (const p of parts) {
+      if (!lstatOrNull(path.join(dir, p))) return ''; // (nothing there by any spelling: the rest is new)
+      let names;
+      try { names = fs.readdirSync(dir); } catch { return ''; }
+      if (!names.includes(p)) return p;
+      dir = path.join(dir, p);
+    }
+    return '';
+  }
+
+  // Whether sites/<site>/ is a folder whose files chats on other sites have in their copies too: all-sites/, and
+  // another site's (which this run made, or it writes nothing there: _pushRefused).
+  _shared(site) { return site === ALL_SITES || !ownFolder(site, this.scope, this.splits); }
+
+  // Why the bytes `buf` wouldn't be the mod `m` (_modOf, of `rel`) once in the mods folder, or '': the scanner
+  // drops a file whose header mods.js buildMod refuses (scanMods), and a mod over the size for one isn't sent to
+  // the browser (planMods). The words are the header's own in part, so the run's: cleaned for the log, and cut.
+  _wontLoad(rel, m, buf) {
+    try {
+      const { mod } = buildMod({ site: m.site, file: path.join(this.ws.modsDir, rel), code: buf.toString('utf8') });
+      const over = planMods([mod]).errors[0];
+      return over ? cleaned(over.error).slice(0, 200) : '';
+    } catch (e) { return cleaned(e.message).slice(0, 200) || 'its header can\'t be read'; }
+  }
+
+  /**
+   * Why the run's version of the mod `m` (`buf`; `l`: the hash of the one in the mods folder, null for none) isn't
+   * copied there, or ''. A mod that was there and loads isn't replaced by a version that can't be loaded:
+   * the scanner would drop it and held.js forget it, with nothing waiting for the user, so a run could take a mod
+   * that runs on every site out of service on all of them, which `trif delete` refuses it. (Not a mod this run
+   * made, which it may delete outright; nor one that didn't load anyway.) And all-sites/ and a new folder for
+   * another site take only what can be loaded, new files too: one that can't be is no mod to held.js, and would
+   * sit there for every later chat like any other file (_pushRefused). The run's file stays in its copy, to fix.
+   */
+  _keptOut(rel, m, buf, l) {
+    const shared = this._shared(m.site);
+    if (!shared && (l === null || this.created.has(rel))) return '';
+    const err = this._wontLoad(rel, m, buf);
+    if (!err) return '';
+    const id = `${m.site}/${m.mod}`;
+    const fix = `Fix the file and save it again (trif check ${id} says what's wrong)`;
+    if (shared) return `this version of ${id} can't be loaded (${err}), and ${m.site}/ takes only mods TRIF can load from a chat${l !== null ? ': the version in the user\'s mods stays as it is' : ''}. ${fix}`;
+    if (this._wontLoad(rel, m, this._readLive(rel))) return ''; // (the one there doesn't load either)
+    return `this version of ${id} can't be loaded (${err}), and the one in the user's mods can: that one stays as it is. ${fix}; to remove the mod, use trif delete ${id}`;
   }
 
   /**
@@ -335,7 +450,7 @@ class Stage {
       const l = liveNow.has(rel) ? liveNow.get(rel) : liveNow.failed.has(rel) ? e.l : null;
       if (s !== e.s) {
         if (s === l) { this._set(rel, s, l); continue; }
-        const why = this._pushRefused(rel);
+        const why = this._pushRefused(rel, s === null);
         if (why) {
           this._refuse(rel, why);
           res.refused.push(this.homeRel(rel));
@@ -345,12 +460,14 @@ class Stage {
         }
         try {
           if (s === null) this._deleteLive(rel, l);
-          else this._writeLive(rel, s, l !== e.l ? l : undefined);
+          else this._writeLive(rel, s, l !== e.l ? l : undefined, l);
         } catch (err) {
           this._refuse(rel, err.message);
           res.refused.push(this.homeRel(rel));
           // (a mod it may not delete, trif delete's rule: back in its copy; anything else is tried again)
           if (s === null && l !== null && err.trash) { if (this._pull(rel, l)) this._set(rel, l, l); }
+          // (a version that can't be loaded, _keptOut: stays in its copy, and isn't read again until it changes)
+          else if (err.keptOut) this._set(rel, s, l);
           continue;
         }
         this.refused.delete(rel);
@@ -381,11 +498,17 @@ class Stage {
   }
 
   // The run's version of `rel` into the mods folder. `theirs`: the mods folder's version changed since the
-  // last sync (someone else's edit): kept in history before it's replaced.
-  _writeLive(rel, hash, theirs) {
+  // last sync (someone else's edit): kept in history before it's replaced. `l`: the mods folder's version now.
+  _writeLive(rel, hash, theirs, l = null) {
     const { buf } = readPlain(this.sites, rel, this.ci);
     if (sha1(buf) !== hash) throw new Error('changed again while it was copied (copied at the next sync)');
+    // (tried again at each sync: once the run's rename has taken the old spelling away, to the trash, this is new)
+    const other = this._otherSpelling(rel.split(path.sep));
+    if (other) throw new Error(`the mods folder has ${other} under another spelling (capitals count): use the name as it's spelled there`);
     const m = this._modOf(rel);
+    // (judged on the bytes that would be written, not on a second read of the run's file)
+    const out = m ? this._keptOut(rel, m, buf, l) : '';
+    if (out) throw Object.assign(new Error(out), { keptOut: true });
     if (theirs !== undefined && theirs !== null && m) {
       try { require('./history').writeEntry(this.ws, m.site, m.mod, fs.readFileSync(path.join(this.liveReal, rel)), Date.now(), 'chat'); } catch { /* not kept */ }
     }
@@ -432,7 +555,7 @@ class Stage {
       }
       return true;
     } catch (e) {
-      this.logger.warn(`run copy ${path.basename(this.dir)}: couldn't bring sites/${rel.split(path.sep).join('/')} into the run's copy: ${e.message}`);
+      this.logger.warn(`run copy ${path.basename(this.dir)}: couldn't bring sites/${shownRel(rel)} into the run's copy: ${e.message}`);
       return false;
     }
   }

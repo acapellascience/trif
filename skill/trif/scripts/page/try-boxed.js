@@ -15,7 +15,7 @@
 //   }}, { style: { width: 700 } })        // the style section's values, if it has one (its CSS: try-style.js)
 //   await __trifBox.report()              what it did: errors, logs, what it changed, what was refused
 //   __trifBox.undo()                      the page back as it was (timers and observers stopped)
-//   __trifBox.checkFilter(before, after)  for site-data: does `after` only remove or reorder what `before` had?
+//   __trifBox.checkFilter(before, after)  for site-data: is `after` only `before` taken out of, reordered, whole items moved?
 (() => {
   if (window.__trifBox) { try { window.__trifBox.undo(); } catch { /* a page that changed it */ } }
   const W = window;
@@ -309,14 +309,159 @@
     return { undone: n, left: D.querySelectorAll('[data-trif-box-try], [data-trif-box-try-wrap]').length };
   }
 
-  /** site-data's rule (BOXED.md): every string, number and boolean in `after`, and every key, was in `before`, no more times. */
+  /**
+   * site-data's rule (BOXED.md; extension/sitedata.js, whose function is copied below by skill/build.js): only taken
+   * out, reordered, or whole items moved, each kept value where the site put it. {ok} or {ok: false, why}.
+   */
   function checkFilter(before, after) {
-    const count = (v, m) => { if (v && typeof v === 'object') { for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v)) m.set(`key:${k}`, (m.get(`key:${k}`) || 0) + 1); count(x, m); } } else if (v !== null && v !== undefined) { const k = `${typeof v}:${v}`; m.set(k, (m.get(k) || 0) + 1); } return m; };
-    const had = count(before, new Map());
-    const has = count(after, new Map());
-    const extra = [...has].filter(([k, n]) => n > (had.get(k) || 0)).map(([k]) => clip(k, 80));
-    return extra.length ? { ok: false, added: extra.slice(0, 10), why: 'TRIF would keep the original response: a filter may only remove or reorder' } : { ok: true };
+    let why;
+    try { why = siteDataMismatch(before, after, (s, u) => typeof s === 'string' && typeof u === 'string' && u.includes('?') && s.length < u.length && u.startsWith(s.split('?')[0])); } catch (e) { why = 'it was too deep to check'; }
+    return why ? { ok: false, why: `TRIF would keep the original response: a filter may only take things out, reorder a list's items or move whole items intact, and ${why}` } : { ok: true };
   }
+  // (TRIF's own site-data rule, extension/sitedata.js, made in by skill/build.js)
+  function siteDataMismatch(site, out, shortened = () => false) {
+  const MAX_DEPTH = 100;
+  const kind = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+  const whole = (v) => v !== null && typeof v === 'object';
+  // (fingerprints: FNV-1a over each value's kind and its parts' fingerprints, fields in name order)
+  const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); };
+  const prints = new WeakMap();
+  const printOf = (v, depth = 0) => {
+    if (!whole(v)) return `${kind(v)}:${typeof v === 'string' ? fnv(v) + v.length : String(v)}`;
+    const had = prints.get(v);
+    if (had) return had;
+    if (depth > MAX_DEPTH) throw new TypeError('too deep');
+    const p = Array.isArray(v)
+      ? `a${fnv(v.map((x) => printOf(x, depth + 1)).join(','))}${v.length}`
+      : `o${fnv(Object.keys(v).sort().map((k) => `${k.length}:${k}=${printOf(v[k], depth + 1)}`).join(','))}`;
+    prints.set(v, p);
+    return p;
+  };
+  const same = (a, b, depth = 0) => {
+    if (depth > MAX_DEPTH) throw new TypeError('too deep');
+    if (!whole(a) || !whole(b)) return a === b || (Number.isNaN(a) && Number.isNaN(b));
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => same(x, b[i], depth + 1));
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && same(a[k], b[k], depth + 1));
+  };
+  // ---- the site's side, once: every object and list, by fingerprint, and what holds it
+  const parent = new Map();
+  const byPrint = new Map();
+  const index = (v, up, depth) => {
+    if (!whole(v)) return;
+    if (depth > MAX_DEPTH) throw new TypeError('too deep');
+    parent.set(v, up);
+    const p = printOf(v, depth);
+    if (!byPrint.has(p)) byPrint.set(p, []);
+    byPrint.get(p).push(v);
+    for (const k of Object.keys(v)) index(v[k], v, depth + 1);
+  };
+  index(site, null, 0);
+  // ---- what of the site's has been used: each of its objects and lists once (a log, so a trial can be undone)
+  const used = new Set();
+  const log = [];
+  const use = (n) => { used.add(n); log.push(n); };
+  const undo = (to) => { while (log.length > to) used.delete(log.pop()); };
+  const inside = (n, s) => { for (let p = parent.get(n); p; p = parent.get(p)) if (p === s) return true; return false; };
+  // (the whole of `n`, and everything in it, used: a moved item can't also be matched in its old place)
+  const useAll = (n) => {
+    if (!whole(n)) return true;
+    if (used.has(n)) return false;
+    use(n);
+    for (const k of Object.keys(n)) if (!useAll(n[k])) return false;
+    return true;
+  };
+  // (an intact copy of one of the site's objects or lists that isn't used yet: inside `within` when given)
+  const moved = (o, within) => {
+    if (!whole(o)) return false;
+    for (const n of byPrint.get(printOf(o)) || []) {
+      if (used.has(n) || (within && !inside(n, within)) || !same(o, n)) continue;
+      const at = log.length;
+      if (useAll(n)) return true;
+      undo(at);
+    }
+    return false;
+  };
+  const show = (v) => (typeof v === 'string' ? `"${v.slice(0, 40)}${v.length > 40 ? '…' : ''}"` : whole(v) ? (Array.isArray(v) ? 'a list' : 'an object') : String(v));
+  const where = (path) => (path.length ? path.join('').replace(/^\./, '') : 'the top');
+  const step = (k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(k.slice(0, 40))}]`);
+  const plainSame = (o, s) => (kind(o) === kind(s) && o === s) || (typeof o === 'string' && typeof s === 'string' && shortened(o, s));
+
+  const match = (o, s, path, depth) => {
+    if (depth > MAX_DEPTH) throw new TypeError('too deep');
+    const ko = kind(o), ks = kind(s);
+    if (!whole(o)) return plainSame(o, s) ? null : `${show(o)} at ${where(path)} isn't what the site sent there${whole(s) ? '' : ` (${show(s)})`}`;
+    // (an untouched object or list: equal, and its parts unused)
+    const at = log.length;
+    if (ko === ks && !used.has(s) && printOf(o) === printOf(s) && same(o, s) && useAll(s)) return null;
+    undo(at);
+    let why = null;
+    if (ko !== ks || used.has(s)) why = `${show(o)} at ${where(path)} isn't what the site sent there`;
+    else if (ko === 'object') {
+      use(s);
+      for (const k of Object.keys(o)) {
+        if (!Object.prototype.hasOwnProperty.call(s, k)) { why = `the field ${JSON.stringify(k.slice(0, 60))} at ${where(path)} isn't in what the site sent there`; break; }
+        path.push(step(k));
+        why = match(o[k], s[k], path, depth + 1);
+        path.pop();
+        if (why) break;
+      }
+    } else why = matchList(o, s, path, depth);
+    if (!why) return null;
+    undo(at);
+    // (or a whole item from inside the site's value here, moved up intact: unwrapping)
+    return whole(s) && moved(o, s) ? null : why;
+  };
+
+  const matchList = (o, s, path, depth) => {
+    use(s);
+    const taken = new Set();
+    const done = new Array(o.length).fill(false);
+    // (the site's items by fingerprint, plain ones by value: the quick look)
+    const byP = new Map();
+    s.forEach((x, j) => { const p = printOf(x); if (!byP.has(p)) byP.set(p, []); byP.get(p).push(j); });
+    // first, the items the filter left as they were (or the same plain values), in the order the site sent them:
+    // so one trimmed later can't take the site's item an untouched one is
+    let cursor = 0;
+    for (let i = 0; i < o.length; i++) {
+      const x = o[i];
+      const cands = byP.get(printOf(x)) || [];
+      for (const j of [...cands.filter((c) => c >= cursor), ...cands.filter((c) => c < cursor)]) {
+        if (taken.has(j)) continue;
+        const at = log.length;
+        if (!whole(x) ? plainSame(x, s[j]) : (!used.has(s[j]) && same(x, s[j]) && useAll(s[j]))) { taken.add(j); done[i] = true; cursor = j + 1; break; }
+        undo(at);
+      }
+    }
+    // then the rest: one of its items with something taken out (or a shortened address), else a whole item from
+    // anywhere in the data, intact (flattening)
+    cursor = 0;
+    for (let i = 0; i < o.length; i++) {
+      if (done[i]) continue;
+      const x = o[i];
+      let found = -1;
+      for (let n = 0; n < s.length; n++) {
+        const j = (cursor + n) % s.length;
+        if (taken.has(j) || kind(s[j]) !== kind(x)) continue;
+        if (!whole(x)) { if (plainSame(x, s[j])) { found = j; break; } continue; }
+        if (used.has(s[j])) continue;
+        const at = log.length;
+        path.push(`[${i}]`);
+        const why = match(x, s[j], path, depth + 1);
+        path.pop();
+        if (!why) { found = j; break; }
+        undo(at);
+      }
+      if (found >= 0) { taken.add(found); cursor = found + 1; continue; }
+      if (moved(x, null)) continue;
+      return `${show(x)} at ${where(path)}[${i}] isn't one of the site's items there, nor a whole item it sent elsewhere`;
+    }
+    return null;
+  };
+
+  return match(out, site, [], 0);
+}
 
   window.__trifBox = { run, report, undo, checkFilter, scope, get filters() { return st.filters.slice(); } };
   return 'try-boxed ready: await __trifBox.run(async function (trif, page) { with (__trifBox.scope) { …the mod… } }, { style, powers })';

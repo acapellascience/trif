@@ -1,0 +1,173 @@
+{
+ "contents": {
+  "twoColumnBrowseResultsRenderer": {
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "richGridRenderer": {
+        "contents": [
+         {
+          "richItemRenderer": {
+           "content": {
+            "videoRenderer": {
+             "videoId": "aaa111",
+             "title": {
+              "runs": [
+               {
+                "text": "Video aaa111"
+               }
+              ]
+             },
+             "ownerText": {
+              "runs": [
+               {
+                "text": "Chan A",
+                "navigationEndpoint": {
+                 "browseEndpoint": {
+                  "browseId": "UCaaa111",
+                  "canonicalBaseUrl": "/@chana"
+                 }
+                }
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "clickTrackingParams": "ct-aaa111",
+              "commandMetadata": {
+               "webCommandMetadata": {
+                "url": "/watch?v=aaa111&list=RDaaa111&start_radio=1",
+                "webPageType": "WEB_PAGE_TYPE_WATCH",
+                "rootVe": 3832
+               }
+              },
+              "watchEndpoint": {
+               "videoId": "aaa111",
+               "playlistId": "RDaaa111",
+               "params": "OAHAAQE%3D",
+               "index": 1
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "richItemRenderer": {
+           "content": {
+            "videoRenderer": {
+             "videoId": "bbb222",
+             "title": {
+              "runs": [
+               {
+                "text": "Video bbb222"
+               }
+              ]
+             },
+             "ownerText": {
+              "runs": [
+               {
+                "text": "Chan B",
+                "navigationEndpoint": {
+                 "browseEndpoint": {
+                  "browseId": "UCbbb222",
+                  "canonicalBaseUrl": "/@chanb"
+                 }
+                }
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "clickTrackingParams": "ct-bbb222",
+              "commandMetadata": {
+               "webCommandMetadata": {
+                "url": "/watch?v=bbb222",
+                "webPageType": "WEB_PAGE_TYPE_WATCH",
+                "rootVe": 3832
+               }
+              },
+              "watchEndpoint": {
+               "videoId": "bbb222"
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "richItemRenderer": {
+           "content": {
+            "radioRenderer": {
+             "playlistId": "RDmix1",
+             "navigationEndpoint": {
+              "commandMetadata": {
+               "webCommandMetadata": {
+                "url": "/watch?v=ccc333&list=RDmix1&start_radio=1"
+               }
+              },
+              "watchEndpoint": {
+               "videoId": "ccc333",
+               "playlistId": "RDmix1"
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "richItemRenderer": {
+           "content": {
+            "videoRenderer": {
+             "videoId": "ddd444",
+             "title": {
+              "runs": [
+               {
+                "text": "Video ddd444"
+               }
+              ]
+             },
+             "ownerText": {
+              "runs": [
+               {
+                "text": "Chan D",
+                "navigationEndpoint": {
+                 "browseEndpoint": {
+                  "browseId": "UCddd444",
+                  "canonicalBaseUrl": "/@chand"
+                 }
+                }
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "clickTrackingParams": "ct-ddd444",
+              "commandMetadata": {
+               "webCommandMetadata": {
+                "url": "/watch?v=ddd444&list=RDddd444&start_radio=1",
+                "webPageType": "WEB_PAGE_TYPE_WATCH",
+                "rootVe": 3832
+               }
+              },
+              "watchEndpoint": {
+               "videoId": "ddd444",
+               "playlistId": "RDddd444",
+               "params": "OAHAAQE%3D",
+               "index": 1
+              }
+             }
+            }
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ "responseContext": {
+  "serviceTrackingParams": []
+ }
+}

@@ -92,7 +92,12 @@ What it has (everything else is simply not there, and `trif check` lists what yo
   `button`, `buttons`, `pointerId`, `pointerType`, `animationName`/`propertyName`/`elapsedTime`, `target`
   (a stand-in), `preventDefault()` (with `{preventDefault: true}` when listening), and
   `stopPropagation()`/`stopImmediatePropagation()` for events on your own elements (the page then learns
-  less; stopping the page's own events is the `block-events` power).
+  less; stopping the page's own events is the `block-events` power). `preventDefault()` is free on your own
+  elements too. On the page's own events (its elements, the window, the document) it is keeping what the
+  user did from the site, so it works only for an event your header's `block-events` names (`keydown`; a
+  click only on what it names, `click(button.cancel)`); anywhere else the call does nothing and the mod's
+  log says so once (`trif logs`). So a hotkey that must stop the page scrolling on Space needs
+  `// @powers block-events keydown`, which the user approves.
 - **`canvas()`** on a `<canvas>` the mod made: 2D drawing with numbers and text (`fillRect`, `arc`,
   `fillText`, `measureText` (all its metrics), `set({fillStyle, font, filter, ...})` (no `url()`),
   `linearGradient`/`radialGradient`/`conicGradient` (`addStop(offset, colour)`), `pattern(source)`,
@@ -197,9 +202,13 @@ page's limits don't stand in the way and the mod gets only what the rules let th
 
 - `site-data`: `trif.filterResponse(urlGlob, (data, {url, method, status}) => data)`: the site's JSON
   responses (fetch and XHR) whose address matches (`*` for anything), as a plain copy, before the page
-  sees them. Change it in place or return it. **Remove or reorder only**: every string, number and boolean
-  in what you return, and every object key, has to be in what the site sent (a string or number no more
-  times than it was there), or TRIF keeps the original and `trif errors` says why. Synchronous: no `await`.
+  sees them. Change it in place or return it. **Take out, reorder and move whole items only**: each value
+  you keep stays where the site put it (a field under its own name; a list's item one of that list's, each
+  once, in any order); a whole item (an object or a list) may move intact into a list from anywhere
+  (flattening shelves), or up in place of the value it was inside (unwrapping a repost); whole query
+  parameters may come out of an address the site sent, where it is. Nothing else moves: no value between
+  fields or between items, within one item included. Otherwise TRIF keeps the original and `trif errors`
+  says what and where. Synchronous: no `await`.
 - `page-data`: `el.pageData(path)`: the page's data behind an element, as a plain copy (no functions, no
   elements): `props.…` (its React props) or `fiber.…` (its React fiber: `fiber.return.memoizedProps.user`).
 - `search-box`: `trif.searchBox({placeholder})` gives you a search box TRIF draws; place and style it like
@@ -276,10 +285,15 @@ page's limits don't stand in the way and the mod gets only what the rules let th
   back under that key in its latest JSON answer to this mod on this page (the first one in it: a next-page
   cursor; `null` there ends it). Nothing else goes in: no parameter the header doesn't name, no text of
   yours (what the mod read on the page can't ride in an address), no `#`, no wildcard. TRIF builds the
-  address again from the header and those values. Read only: GET, no body, no headers or cookies of yours,
+  address again from the header and those values. An address has at most 1024 forms: its ranges and lists
+  multiplied, and each parameter counts one more (it may be left out), so `?page={1-50}&limit=[20|50]` is
+  51 × 3; past that the header is refused (narrow a range, or list fewer). A header's addresses are all on
+  this computer or its network (localhost, 10.x, 192.168.x, `*.local`) or all out on the internet, not
+  both. Read only: GET, no body, no headers or cookies of yours,
   so it never acts as the user there; https (http only for localhost and `*.test`); up to 2 MB, 15 s, 3 at
-  once and 30 a minute; text or JSON only (not pictures: a feed's own pictures aren't this power's);
-  redirects only within that server. The user's browser asks once for its access to each site it loads
+  once and 30 a minute in a tab (a reload doesn't start the minute again); text or JSON only (not pictures:
+  a feed's own pictures aren't this power's); no redirects (an answer that sends it on is an error: list
+  the address it ends at). The user's browser asks once for its access to each site it loads
   from, when they allow the mod; until it has it, trif.load says so (the mod's row has "needs access").
   The server sees which of the header's addresses you load, and when: beside a read power (yours, or another
   boxed mod's on the page) the hold warns, and the page-wide rule refuses (Combinations). Not in Safari or

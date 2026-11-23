@@ -27,6 +27,19 @@
 //
 // The switch: `enabled` (a function; link.js passes the user's setting: on for a paired phone, D11). Off, every sync.* is `off` and
 // nothing is read or written.
+//
+// What the phones' syncs can add to the computer has a cap (2026-11-22), whatever
+// the number of syncs:
+//   - the twins hold 500 mod files at the most (sync.js MAX_MODS, the number _scan reads): a write that would make
+//     file 501 is refused, a sync.put with `too-big`, a conflict's copy beside it with the plan's `skipped`;
+//   - what the syncs leave behind, the history entries they make and the twins' trash, within the 30 days each is
+//     kept: 5,000 entries and 160 MB together (KEPT_MAX, KEPT_BYTES_MAX: ten times the 500 mods and the 16 MB), a
+//     write past either refused `too-big`. A delete is never refused (it adds no text; the trash keeps the file,
+//     and that counts).
+// Both count what is on the disk, whichever phone or chat put it there (paired phones share the twins).
+//
+// A phone that isn't paired any more: its sync, its base and its approval hints go (`_removed`, on the store's
+// change; the hints when the sync starts too, so a row no paired phone stands behind doesn't stay).
 
 const fs = require('fs');
 const path = require('path');
@@ -45,6 +58,11 @@ const MI = require('../modid');
 const { moveKeys } = require('../rename');
 
 const TWINS_MAX = 16 * 1024 * 1024; // (the phone twins together: the helper's limit for all mods)
+// (what the syncs may leave in history/ and trash/ for the twins, while those keep it: every one of the 500 mods
+// replaced or deleted ten times in 30 days, which no person does; a phone that does is refused until it ages out)
+const KEPT_MAX = 10 * S.MAX_MODS;
+const KEPT_BYTES_MAX = 10 * TWINS_MAX;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const BEGIN_EVERY_MS = 1000;
 const NUDGE_EVERY_MS = 2000;
 const HEADER_RE = /^\s*\/\/\s*==WebMod==\s*$/m;
@@ -60,6 +78,10 @@ const WHY = {
 const fail = (code, message) => new S.SyncError(code, message);
 const utf8 = (buf) => { const s = buf.toString('utf8'); return Buffer.from(s, 'utf8').equals(buf) ? s : null; };
 const stampOf = (ms) => new Date(ms).toISOString().replace(/[-:.]/g, ''); // (trash.js's)
+const timeOf = (stamp) => {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z$/.exec(stamp);
+  return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6], +m[7]) : NaN;
+};
 
 /** A twin's file, read without following a link: {buf, text} | {link: true} (not a plain file) | null (none). */
 function readFile(dir, file) {
@@ -76,6 +98,24 @@ function readFile(dir, file) {
 }
 
 const plainDir = (dir) => { try { const st = fs.lstatSync(dir); return st.isDirectory() ? true : 'other'; } catch { return false; } };
+
+/**
+ * The approval hints (held.js synced-allowed.json) of every phone but `paired` (a Set of ids) dropped: a phone
+ * that was removed, or that went with the computer's old key, and a row that names no phone (none was ever
+ * written so; a file changed by hand). Returns whether any went. (held.js recordSyncedAllowed replaces one
+ * phone's rows; this is every row nobody paired stands behind, written the way held.js writes the file.)
+ */
+function dropHints(home, paired) {
+  const all = held.loadSyncedAllowed(home);
+  const keep = Object.entries(all).filter(([, v]) => v && typeof v.phone === 'string' && paired.has(v.phone));
+  if (keep.length === Object.keys(all).length) return false;
+  const file = held.syncedAllowedFile(home);
+  if (!keep.length) { try { fs.unlinkSync(file); } catch { /* none */ } return true; }
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(keep), null, 2) + '\n');
+  fs.renameSync(tmp, file);
+  return true;
+}
 
 class PhoneSync {
   /**
@@ -105,6 +145,7 @@ class PhoneSync {
     this.begun = new Map(); // phone id -> when its last sync.begin came
     this.nudged = new Map(); // phone id -> when it was last sent sync.changed
     this.last = new Map(); // phone id -> {at, fromPhone, toPhone, waiting, conflicts, skipped}: for the Settings line
+    this.kept = null; // {entries, bytes}: what the syncs have left in history/ and trash/, counted at a sync's first write
     this.started = false;
     this.onChange = () => { try { this._removed(); } catch (e) { this.log(`phone sync: couldn't clear a removed phone's sync (${e.message})`); } };
   }
@@ -116,6 +157,8 @@ class PhoneSync {
       this.server.handle(t, (session, msg) => { if (!this.enabled()) throw fail('off', 'syncing phone mods is off on this computer'); return fn.call(this, session, msg); });
     }
     this.store.on('change', this.onChange);
+    // (a phone removed before removing dropped its hints, or while no helper had the link: its rows go now)
+    try { this._dropHints(); } catch (e) { this.log(`phone sync: couldn't drop the approvals of phones that aren't paired (${e.code || e.message})`); }
     return this;
   }
 
@@ -234,6 +277,7 @@ class PhoneSync {
     if (now - (this.begun.get(phone.id) || -Infinity) < BEGIN_EVERY_MS) throw fail('busy', 'one sync a second');
     this.begun.set(phone.id, now);
     this.syncs.delete(phone.id); // (a new sync.begin ends the one before)
+    this.kept = null; // (what's kept is counted again at this sync's first write: time has passed, a chat may have undone)
     const { revs, skipped } = S.readManifest(msg.mods);
     const ws = this.getWorkspace();
     let { mods: computer, leave, folders } = this._scan(ws);
@@ -479,9 +523,9 @@ class PhoneSync {
     const r = S.rev(out);
     if (merge && sync.give.has(id)) sync.give.get(id).rev = r;
     if (wasRev !== r) {
-      const total = this._twinsSize(ws) - (was ? was.size : 0) + out.length;
-      if (total > TWINS_MAX) throw fail('too-big', 'the phone mods on the computer would be over 16 MB together');
-      this._write(ws, id, text, was, { hash, phone: sync.phone });
+      const twins = this._twins(ws);
+      if (twins.size - (was ? was.size : 0) + out.length > TWINS_MAX) throw fail('too-big', 'the phone mods on the computer would be over 16 MB together');
+      this._write(ws, id, text, was, { hash, phone: sync.phone }, twins);
       sync.compRevs.set(id, r);
       sync.written.push(id);
     }
@@ -585,20 +629,32 @@ class PhoneSync {
 
   // ------------------------------------------------------------ writes
 
-  /** Writes `text` at the id's file: the twin a real folder (made if missing), history first, a fresh temporary file renamed into place. */
-  _write(ws, id, text, was, mark) {
+  /**
+   * Writes `text` at the id's file: the twin a real folder (made if missing), history first, a fresh temporary file
+   * renamed into place. Refused `too-big` past the caps (the top of this file): a new file when the twins hold 500,
+   * any write when history and trash keep 5,000 entries or 160 MB for them. `twins`: `_twins(ws)`, if the caller
+   * has just walked them.
+   */
+  _write(ws, id, text, was, mark, twins = null) {
     const { folder, file, name } = S.parseId(id);
     if (plainDir(ws.modsDir) !== true) throw fail('bad-mod', 'the mods folder isn\'t a plain folder');
     const dir = path.join(ws.modsDir, folder);
     const kind = plainDir(dir);
     if (kind === 'other') throw fail('bad-mod', 'the phone twin on the computer isn\'t a plain folder');
-    if (!kind) fs.mkdirSync(dir);
     const target = path.join(dir, file);
     let st = null;
     try { st = fs.lstatSync(target); } catch { /* new */ }
     if (st && !st.isFile()) throw fail('changed', 'something on the computer at that name isn\'t a mod file');
     if (!was && st) throw fail('changed', 'that mod is on the computer now: the next sync decides');
+    if (!st && (twins || this._twins(ws)).files >= S.MAX_MODS) throw fail('too-big', WHY.many);
+    const keeps = was ? Buffer.byteLength(was.text, 'utf8') : 0; // (the version before, in history; a new file: a marker)
+    const kept = this.kept || (this.kept = this._kept(ws));
+    if (kept.entries + 1 > KEPT_MAX) throw fail('too-big', `more than ${KEPT_MAX} changes from phones kept on the computer (history and trash, 30 days)`);
+    if (kept.bytes + keeps > KEPT_BYTES_MAX) throw fail('too-big', `more than ${KEPT_BYTES_MAX / (1024 * 1024)} MB of changes from phones kept on the computer (history and trash, 30 days)`);
+    if (!kind) fs.mkdirSync(dir);
     history.writeEntry(ws, folder, name, was ? was.text : null, this.now(), 'phone');
+    kept.entries++;
+    kept.bytes += keeps;
     if (mark) held.recordSynced(ws.home, `${folder}/${name}`, mark.hash, mark.phone);
     const tmp = path.join(dir, `.sync-${crypto.randomBytes(6).toString('hex')}.tmp`);
     fs.writeFileSync(tmp, text, { flag: 'wx', mode: 0o644 });
@@ -635,19 +691,66 @@ class PhoneSync {
     let to = path.join(tdir, `${name}@${stampOf(now)}.js`);
     for (let n = 1; fs.existsSync(to); n++) to = path.join(tdir, `${name}@${stampOf(now + n)}.js`);
     fs.renameSync(path.join(dir, file), to);
+    if (this.kept) { this.kept.entries++; this.kept.bytes += st.size; } // (never refused: counted for the next write)
     try { trash.emptyTrash(ws, { now }); } catch { /* next time */ }
   }
 
-  _twinsSize(ws) {
-    let total = 0;
+  /** The twins' mod files as they are on the disk: {size (bytes together), files (how many)}. */
+  _twins(ws) {
+    let size = 0;
+    let files = 0;
     for (const folder of fs.readdirSync(ws.modsDir)) {
       if (!isPhoneSite(folder) || plainDir(path.join(ws.modsDir, folder)) !== true) continue;
       for (const f of fs.readdirSync(path.join(ws.modsDir, folder))) {
         if (!f.endsWith('.js') || isIgnoredName(f)) continue;
-        try { const st = fs.lstatSync(path.join(ws.modsDir, folder, f)); if (st.isFile()) total += st.size; } catch { /* gone */ }
+        try { const st = fs.lstatSync(path.join(ws.modsDir, folder, f)); if (st.isFile()) { size += st.size; files++; } } catch { /* gone */ }
       }
     }
-    return total;
+    return { size, files };
+  }
+
+  /**
+   * What the syncs have left behind for the twins and is still kept: {entries, bytes}. In history/phone~<site>/,
+   * the entries a sync made (their `.source` says `phone`: a chat's or an edit's in a twin aren't counted), no
+   * older than history.js keeps them; in trash/phone~<site>/, every mod no older than trash.js keeps it (the
+   * trash doesn't say who deleted). By the files' own stamps, so nothing depends on when either was last tidied.
+   */
+  _kept(ws) {
+    const now = this.now();
+    let entries = 0;
+    let bytes = 0;
+    const size = (file) => { try { const st = fs.lstatSync(file); return st.isFile() ? st.size : 0; } catch { return 0; } };
+    const twinsOf = (root) => {
+      let folders = [];
+      try { folders = fs.readdirSync(root); } catch { /* none */ }
+      const out = [];
+      for (const folder of folders) {
+        if (!isPhoneSite(folder)) continue;
+        try { out.push([path.join(root, folder), fs.readdirSync(path.join(root, folder))]); } catch { /* not a folder */ }
+      }
+      return out;
+    };
+    for (const [dir, names] of twinsOf(history.historyDir(ws))) {
+      const all = new Set(names);
+      for (const n of names) {
+        const m = /^(.+@(\d{8}T\d{9}Z))\.(js|created)$/.exec(n);
+        if (!m || !all.has(`${m[1]}.source`) || !(now - timeOf(m[2]) <= history.HISTORY_DAYS * DAY_MS)) continue;
+        let source = '';
+        try { source = fs.readFileSync(path.join(dir, `${m[1]}.source`), 'utf8').trim(); } catch { continue; }
+        if (source !== 'phone') continue;
+        entries++;
+        if (m[3] === 'js') bytes += size(path.join(dir, n));
+      }
+    }
+    for (const [dir, names] of twinsOf(path.join(ws.home, 'trash'))) {
+      for (const n of names) {
+        const m = /^.+@(\d{8}T\d{9}Z)\.js$/.exec(n);
+        if (!m || !(now - timeOf(m[1]) <= trash.TRASH_DAYS * DAY_MS)) continue;
+        entries++;
+        bytes += size(path.join(dir, n));
+      }
+    }
+    return { entries, bytes };
   }
 
   /** The helper looks at the mods again: the held map after (null: couldn't tell). */
@@ -662,11 +765,21 @@ class PhoneSync {
     }
   }
 
-  /** The store changed: a phone that isn't paired any more loses its base and any sync going on. */
+  /**
+   * The approval hints of phones that aren't paired any more go, and the holds are worked out again when
+   * any did: a card must not say "You allowed this on …" of a phone that's gone.
+   */
+  _dropHints(paired = new Set(this.store.list().map((p) => p.id))) {
+    const ws = this.getWorkspace();
+    if (dropHints(ws.home, paired)) this._refresh(ws);
+  }
+
+  /** The store changed: a phone that isn't paired any more loses its base, its approval hints and any sync going on. */
   _removed() {
     const paired = new Set(this.store.list().map((p) => p.id));
     for (const id of [...this.syncs.keys()]) if (!paired.has(id)) this.syncs.delete(id);
     for (const id of [...this.last.keys()]) if (!paired.has(id)) this.last.delete(id);
+    try { this._dropHints(paired); } catch (e) { this.log(`phone sync: couldn't drop a removed phone's approvals (${e.code || e.message})`); }
     const dir = path.join(this.getWorkspace().private, 'phone-link', 'sync');
     let names = [];
     try { names = fs.readdirSync(dir); } catch { return; }
@@ -677,4 +790,4 @@ class PhoneSync {
   }
 }
 
-module.exports = { PhoneSync, TWINS_MAX, WHY };
+module.exports = { PhoneSync, dropHints, TWINS_MAX, KEPT_MAX, KEPT_BYTES_MAX, WHY };

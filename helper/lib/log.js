@@ -6,6 +6,11 @@ const path = require('path');
 const util = require('util');
 
 const MAX_BYTES = 2 * 1024 * 1024;
+// One call writes one line. A line end inside the text (a file's name, a mod's error, a page's address) would
+// start a line of its own, which reads as the helper's, with whatever time and level it gives itself (the
+// problem report lists the log's warnings and errors: report.js logProblems). Each becomes this mark; a
+// stack's lines too.
+const LINE_END = ' \u23ce ';
 
 function createLogger(file, { stderr = false } = {}) {
   let writes = 0;
@@ -23,7 +28,8 @@ function createLogger(file, { stderr = false } = {}) {
   rotateIfNeeded();
 
   function write(level, ...args) {
-    const text = args.map((a) => (typeof a === 'string' ? a : util.inspect(a, { depth: 4, breakLength: Infinity }))).join(' ');
+    const text = args.map((a) => (typeof a === 'string' ? a : util.inspect(a, { depth: 4, breakLength: Infinity }))).join(' ')
+      .replace(/\r\n|[\r\n\u2028\u2029]/g, LINE_END);
     const line = `${new Date().toISOString()} [${process.pid}] ${level.toUpperCase()} ${text}\n`;
     if (++writes % 200 === 0) rotateIfNeeded();
     try { fs.appendFileSync(file, line); } catch { /* nowhere else to put it */ }
@@ -42,4 +48,4 @@ function createLogger(file, { stderr = false } = {}) {
   };
 }
 
-module.exports = { createLogger };
+module.exports = { createLogger, LINE_END };

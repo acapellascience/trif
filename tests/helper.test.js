@@ -339,7 +339,12 @@ document.querySelector('#banner')?.remove();`);
   assert.equal(ping2.result.extension.userScripts, false);
   assert.equal(ping2.result.extension.chrome, '140.0.0.0');
 
-  ext.send({ type: 'modsApplied', registered: [], errors: [{ id: 'example.com/banner', error: 'Invalid match pattern' }] });
+  ext.send({ type: 'modsApplied', registered: [], errors: [{ id: 'example.com/banner', error: 'Invalid match pattern' }], agentSites: { 'off.example': 'off' }, visibility: { hidden: [], shown: [], sensitive: ['mail.example'] } });
+  // ("Agent on this site", kept per browser for a paired phone's runs: with the report, and when the panel changes it)
+  const { agentOffAt } = require('../helper/lib/sitecombos');
+  await waitFor(() => agentOffAt(home, 'off.example') && agentOffAt(home, 'mail.example') && !agentOffAt(home, 'x.com'), { message: 'the agent levels from modsApplied' });
+  ext.send({ type: 'siteSettings', agentSites: { 'other.example': 'off' } });
+  await waitFor(() => agentOffAt(home, 'other.example') && !agentOffAt(home, 'off.example') && agentOffAt(home, 'mail.example'), { message: 'the agent levels from siteSettings' });
   ext.send({ type: 'log', level: 'warn', message: 'hello from the fake extension' });
   await waitFor(async () => (await sockRequest(ext.sock, { id: 'p3', cmd: 'ping' })).result.modsApplied, { message: 'modsApplied' });
   await waitFor(() => fs.readFileSync(path.join(privDir(home), 'helper.log'), 'utf8').includes('hello from the fake extension'), { message: 'log line' });

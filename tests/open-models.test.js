@@ -29,7 +29,8 @@ test.after(async () => { for (const fn of cleanups.reverse()) { try { await fn()
 
 const LIMITS = { readable: ['/h'], writable: ['/h/sites'], readOnly: [], denied: ['/h/config.json'] };
 const FAKE_KEY = 'fake-test-key-0123456789abcdef'; // a made-up value, for checking where it does and doesn't go
-const EXCLUDE = 'shell_environment_policy.exclude=["*_API_KEY", "*_API_TOKEN", "*_ACCESS_TOKEN", "*_AUTH_TOKEN", "*_SECRET_KEY"]';
+// (the list itself is codex.js's, and tests/guards-helper.test.js says what it must and mustn't take)
+const EXCLUDE = `shell_environment_policy.exclude=[${require('../helper/lib/agents/codex').EXCLUDED_VARS.map((g) => JSON.stringify(g)).join(', ')}]`;
 
 function argAfter(args, flag, pred) {
   for (let i = 0; i < args.length - 1; i++) if (args[i] === flag && pred(args[i + 1])) return args[i + 1];

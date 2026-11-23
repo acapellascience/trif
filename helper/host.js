@@ -259,6 +259,17 @@ function onExtensionMessage(msg) {
         syncMods('resend', true);
       }
       break;
+    case 'siteSettings': {
+      // ("Agent on this site" or the sensitive list changed in the panel: a paired phone's next run goes by it)
+      try {
+        const who = `${state.hello ? browserKey(state.hello) : 'browser'}:${state.hello?.installId || process.pid}`;
+        if (require('./lib/sitecombos').saveSiteSettings(ws.home, who, {
+          visibility: msg.visibility && typeof msg.visibility === 'object' ? msg.visibility : undefined,
+          agentSites: msg.agentSites && typeof msg.agentSites === 'object' ? msg.agentSites : undefined,
+        })) logger.info('the browser\'s site settings changed');
+      } catch (e) { logger.warn(`site settings: ${e.message}`); }
+      break;
+    }
     case 'modsApplied':
       state.modsApplied = {
         registered: Array.isArray(msg.registered) ? msg.registered : [],
@@ -276,7 +287,8 @@ function onExtensionMessage(msg) {
         const who = `${state.hello ? browserKey(state.hello) : 'browser'}:${state.hello?.installId || process.pid}`;
         // (and the sensitive sites of their own it knows of: mail.google.com's mods are its own site's, not google.com's)
         const sw = require('./lib/sitecombos').saveSwitches(ws.home, who, boxed, off, Array.isArray(msg.splits) ? msg.splits : null,
-          msg.visibility && typeof msg.visibility === 'object' ? msg.visibility : undefined); // (visibility.js: for runs that come without it)
+          msg.visibility && typeof msg.visibility === 'object' ? msg.visibility : undefined, // (visibility.js: for runs that come without it)
+          msg.agentSites && typeof msg.agentSites === 'object' ? msg.agentSites : undefined); // ("Agent on this site": for a paired phone's runs)
         if (sw.changed) { logger.info(`boxed mods off in ${state.hello?.browser || 'this browser'}: ${off.join(', ') || 'none'}${sw.switchedOn.length ? `; switched on: ${sw.switchedOn.join(', ')}` : ''}`); scheduleSync('switches'); }
       } catch (e) { logger.warn(`switches: ${e.message}`); }
       // (the phone twins' switches, for the phone sync (docs/PHONE-SYNC.md section 4b): an extension that doesn't say
@@ -1764,6 +1776,9 @@ function onClientLine(sock, line) {
     args.scope = run.scope;
     args.scopeSplits = run.splits || []; // (the sites of their own the run's extension knew of: scope.js scopeOf)
     args.agentRun = run.id; // ("Agent on this site": Just this once is for this run)
+    // (the extension's own mark for a phone view's run: it sets it from the scope above, and trusts it when
+    // it says whose mods a run may switch. Never the run's word.)
+    delete args.phoneRun;
   }
   // `trif phone …`: a phone run's way to the page on its phone, answered by the phone link (phonelink/remote.js
   // Remote.tool, when this helper owns the link: `link.tool`), never by the extension. Refused for anyone else.

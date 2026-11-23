@@ -30,6 +30,21 @@ const HEADER_START = /^\s*\/\/\s*==WebMod==\s*$/i;
 const HEADER_END = /^\s*\/\/\s*==\/WebMod==\s*$/i;
 const HEADER_LINE = /^\s*\/\/\s*@([\w-]+)(?:\s+(.*?))?\s*$/;
 
+// A mod's name is the approval card's title, and its @click words sit inside TRIF's own sentence on the card
+// ("It can click these for you: …"): neither may show other words than it holds. So what hides or reorders
+// text is taken out of them (and of the description): the characters a file's name may not have
+// (pathcheck.js UNSAFE_IN_NAME: control characters, line separators, direction marks and overrides, the byte
+// order mark), and the zero-width space, the word joiner and the Arabic letter mark. Not the joiners emoji
+// and some scripts are written with (U+200C, U+200D). Text without any of them comes back as it is, so such
+// a mod's hash (its name and description are in it) stays what it was.
+const HIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
+// (a tab between words reads as a space; `max`: that many characters of it, whole ones)
+const unhidden = (s, max = Infinity) => {
+  const t = String(s ?? '').replace(/\t/g, ' ').replace(HIDDEN_CHARS, '').trim();
+  return t.length > max ? [...t].slice(0, max).join('').trim() : t;
+};
+const NAME_MAX = 120; // characters of a mod's @name (a card's title; no name TRIF ships or makes comes near)
+
 function isIgnoredName(name) {
   return name.startsWith('_') || name.startsWith('.');
 }
@@ -56,11 +71,13 @@ function parseHeader(code) {
     const key = m[1].toLowerCase();
     const value = (m[2] || '').trim();
     switch (key) {
-      case 'name':
-        if (value) out.name = value;
+      case 'name': {
+        const name = unhidden(value, NAME_MAX);
+        if (name) out.name = name;
         break;
+      }
       case 'description':
-        out.description = value;
+        out.description = unhidden(value);
         break;
       // `@id <id>`: the mod's stable id (lib/modid.js, docs/PHONE-SYNC.md 2a): the first @id line counts
       case 'id':
@@ -489,6 +506,6 @@ function summarize(mod) {
 
 module.exports = {
   SHIPPED_SOURCES, isShippedSource,
-  RUN_AT, ALL_SITES, parseHeader, defaultMatches, buildMod, listModFiles, readModFile, folderFingerprint, scanMods, LINK_OUTSIDE, BAD_NAME,
+  RUN_AT, ALL_SITES, parseHeader, unhidden, defaultMatches, buildMod, listModFiles, readModFile, folderFingerprint, scanMods, LINK_OUTSIDE, BAD_NAME,
   planMods, planModsMessage, modsParts, withSame, MAX_MOD_BYTES, MAX_MODS_BYTES, summarize, isIgnoredName, sha1, findRenames,
 };

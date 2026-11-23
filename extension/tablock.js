@@ -24,8 +24,9 @@
 //   its own, requests no tab owns (tabId -1: a SharedWorker, S's service worker passing a fetch through),
 //   and a window of another site that S's code reaches by name: it can't be sent anywhere but S.
 // The user's own new tabs (typed, bookmarks) have no initiator: one to another site loads as usual. Those
-// other tabs unlock when the last tab of S the agent ran code in unlocks. (Several tabs with agent code:
-// each unlocks on its own new page; S stays locked until all have.) A tab of S that goes to another site
+// other tabs unlock when the last tab of S the agent ran code in, or that such a tab opened, unlocks.
+// (Several tabs with agent code, or opened by one: each unlocks on its own new page, or when it's closed; S
+// stays locked until all have.) A tab of S that goes to another site
 // (the user's typed address is blocked there, as in the agent's tab: then it's on the browser's blocked
 // page, which has nothing of S's) is let go.
 //
@@ -55,6 +56,13 @@
 // (leakGuard, in the page's world): WebRTC's constructors, link prefetch/preconnect/prerender/
 // modulepreload, and speculation rules. That one is a speed bump, not a wall: a fresh realm (a frame the
 // guard misses) can get the originals back; DNS prefetch the browser does itself (TL-6).
+//
+// The extension itself reloading (an update the helper installed, chrome://extensions) empties storage.session,
+// where the locks' records are, while the tab still shows the document with the agent's code; the browser may
+// keep the session rules (Chrome 156 does) and TRIF's start would remove them as rules no lock owns. So the records are also kept in storage.local, and taken up again at start (takeUp, below):
+// when their rules are still there (session rules don't outlive the browser, so its tab ids are still these
+// tabs), or when the tab still shows the same document (its marker, or the browser's own id for the document).
+// A browser restart leaves neither, and the kept record is dropped.
 //
 // If the lock can't be set up (no declarativeNetRequest, a browser that ignores the per-tab or initiator
 // conditions), the agent's code doesn't run: lock() throws, and `trif run` fails with why.
@@ -351,6 +359,7 @@ export function leakGuard() {
 }
 
 const hostOf = (url) => { try { return new URL(url).hostname; } catch { return ''; } };
+const RELOAD_MS = 2 * 60 * 1000; // (how long after TRIF asks for its own reload a kept lock is taken on its word: takeUp)
 const defaultInScope = (host, site) => !!host && !!site && (host === site || host.endsWith(`.${site}`));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -364,26 +373,46 @@ export function createTabLocks({ chrome, log = () => {}, changed = () => {}, not
   const locks = new Map();
   const sites = new Map(); // site -> {ids, domains, since}
   let nextId = 1;
+  // (the records where an extension reload doesn't reach; `expecting`: when TRIF asked for a reload)
+  const keptKey = `${key}Kept`;
+  const local = chrome.storage && chrome.storage.local ? chrome.storage.local : null;
+  let expecting = 0;
+  const lookAgain = []; // tabs taken up whose page is a new one: unlocked the usual way, once ready
   const ready = (async () => {
     try {
       const raw = (await chrome.storage.session.get(key))[key] || {};
       const saved = raw.locks ? raw : { locks: raw, sites: {} }; // (the shape before site locks)
       const rules = (await chrome.declarativeNetRequest.getSessionRules()).filter((r) => !foreign(r.id));
       const have = new Set(rules.map((r) => r.id));
+      nextId = Math.max(0, ...rules.map((r) => r.id)) + 1;
       for (const [s, x] of Object.entries(saved.sites || {})) if (x && Array.isArray(x.ids) && x.ids.every((i) => have.has(i))) sites.set(s, x);
       for (const [tab, l] of Object.entries(saved.locks || {})) {
         if (!l || !Array.isArray(l.ids) || !l.ids.every((i) => have.has(i))) continue;
         if (l.kind === 'site' && !sites.has(l.site)) continue;
         locks.set(Number(tab), { kind: l.parent != null ? 'opened' : 'code', ...l });
       }
-      nextId = Math.max(0, ...rules.map((r) => r.id)) + 1;
+      // (nothing in storage.session, something kept: the extension reloaded, or the browser restarted)
+      let kept = null;
+      if (!locks.size && !sites.size && local) { try { kept = (await local.get(keptKey))[keptKey] || null; } catch { kept = null; } }
+      if (kept && kept.locks) await takeUp(kept, have);
       // rules no lock owns (a lock record lost): remove them
       const owned = new Set([...[...locks.values()].flatMap((l) => l.ids), ...[...sites.values()].flatMap((x) => x.ids)]);
       const stray = rules.filter((r) => !owned.has(r.id)).map((r) => r.id);
       if (stray.length) await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: stray });
+      if (kept) await save();
     } catch (e) { log(`tab locks: ${e?.message ?? e}`); }
   })();
-  const save = () => chrome.storage.session.set({ [key]: { locks: Object.fromEntries(locks), sites: Object.fromEntries(sites) } }).catch(() => {});
+  ready.then(() => { for (const id of lookAgain.splice(0)) check(id).catch(() => {}); });
+  const save = async () => {
+    const rec = { locks: Object.fromEntries(locks), sites: Object.fromEntries(sites) };
+    await chrome.storage.session.set({ [key]: rec }).catch(() => {});
+    if (!local) return;
+    try {
+      if (locks.size || sites.size) await local.set({ [keptKey]: { ...rec, ...(expecting ? { reloadingAt: expecting } : {}) } });
+      else if (typeof local.remove === 'function') await local.remove(keptKey);
+      else await local.set({ [keptKey]: null });
+    } catch { /* storage.session has it for as long as this extension runs */ }
+  };
   // The tab's toolbar icon: paused while locked. (A tab that's gone, or a browser without per-tab icons:
   // nothing to show it on.)
   // (The callback form: Chrome reports a tab closed meanwhile as an unchecked lastError otherwise.)
@@ -510,9 +539,13 @@ export function createTabLocks({ chrome, log = () => {}, changed = () => {}, not
     changed(tab.id);
   }
 
-  /** No tab of the site the agent ran code in is locked any more: the site's rules and its other tabs go. */
+  /**
+   * No tab of the site the agent ran code in is locked any more, and none that such a tab opened (the code
+   * could have moved into it, and what it starts there with no tab, a blob: SharedWorker or the site's service
+   * worker, only the site's rules cover): the site's rules and its other tabs go.
+   */
   async function releaseSite(site) {
-    if ([...locks.values()].some((l) => l.site === site && l.kind === 'code')) return;
+    if ([...locks.values()].some((l) => l.site === site && l.kind !== 'site')) return;
     const x = sites.get(site);
     if (!x) return;
     sites.delete(site);
@@ -525,8 +558,75 @@ export function createTabLocks({ chrome, log = () => {}, changed = () => {}, not
   /** A tab the site's lock covered ('site') that has a lock of its own now: its old rules go (after the new ones are in). */
   const dropRules = (l) => (l && l.ids.length ? chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: l.ids }).catch((e) => log(`old rules: ${e?.message ?? e}`)) : undefined);
 
+  // (and the browser's own id for that document, where it gives one: after an extension reload it tells "still
+  // this page" when the marker can't, takeUp)
   async function mark(tabId, token) {
-    if ((await inIsolated(tabId, setMarker, [token])) !== true) throw new Error("couldn't mark the tab's page");
+    const [r] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: 'ISOLATED', func: setMarker, args: [token], injectImmediately: true });
+    if (!r || r.result !== true) throw new Error("couldn't mark the tab's page");
+    const l = locks.get(tabId);
+    if (l && l.token === token && typeof r.documentId === 'string') l.doc = r.documentId;
+  }
+
+  /**
+   * At start, after the extension reloaded: the kept records, each taken up again or dropped.
+   * `have`: the session rules' ids the browser still has. A tab with the agent's code in it ('code', or one such
+   * a tab opened) stays locked when
+   * - its rules are still there (so this is the same browser session, and its tab ids are these tabs): kept as
+   *   it is, unless the tab's page is known to be a new one, which is then unlocked the usual way (check, with
+   *   what it left in the site's storage looked at);
+   * - or its rules are gone and the tab still shows the same document (its marker, or the document's id): locked
+   *   again with new rules;
+   * - or neither can be told (a browser that names no document, the marker gone with the old extension's
+   *   world), the tab is still on the site, and TRIF itself asked for this reload a moment ago (expectReload):
+   *   locked again, the careful way round.
+   * Anything else is dropped: after a browser restart a kept tab id may be another tab. The site's other tabs
+   * ('site') come back with the site's lock.
+   */
+  async function takeUp(kept, have) {
+    const asked = Number.isFinite(kept.reloadingAt) && Math.abs(Date.now() - kept.reloadingAt) < RELOAD_MS;
+    const there = (ids) => Array.isArray(ids) && ids.length > 0 && ids.every((i) => have.has(i));
+    const again = [];
+    for (const [id, l] of Object.entries(kept.locks || {})) {
+      const tabId = Number(id);
+      if (!l || l.kind === 'site' || typeof l.token !== 'string' || !l.token || !l.site || !Array.isArray(l.ids)) continue;
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (!tab) continue;
+      let same = null; // (whether the tab's page is still the one the code ran in: true, false, or can't tell)
+      try {
+        const [r] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: 'ISOLATED', func: hasMarker, args: [l.token], injectImmediately: true });
+        if (r && r.result === true) same = true;
+        else if (r && typeof r.documentId === 'string' && typeof l.doc === 'string') same = r.documentId === l.doc;
+      } catch { same = null; }
+      const lock0 = { ...l, kind: l.parent != null ? 'opened' : 'code' };
+      if (there(l.ids)) {
+        locks.set(tabId, lock0);
+        if (same === false) lookAgain.push(tabId);
+        else again.push([tabId, lock0, false]);
+      } else if (same === true || (same === null && asked && inScope(hostOf(tab.url || tab.pendingUrl || ''), l.site))) {
+        again.push([tabId, lock0, true]);
+      }
+    }
+    for (const [tabId, l, rules] of again) {
+      try {
+        if (rules) { l.ids = await addRules(tabId, l.site, Array.isArray(l.domains) ? l.domains : []); locks.set(tabId, l); }
+        await mark(tabId, l.token).catch(() => {}); // (the marker again, where the old world's went with the old extension)
+        log(`tab ${tabId}${l.site ? ` (${l.site})` : ''} is still locked: TRIF reloaded while the agent's code was in its page`);
+      } catch (e) { locks.delete(tabId); log(`couldn't lock tab ${tabId} again after TRIF reloaded: ${e?.message ?? e}`); }
+    }
+    // the sites those tabs keep locked: their rules as they were where the browser still has them, else new
+    // ones; and their other tabs with them
+    const held = new Set([...locks.values()].map((l) => l.site));
+    for (const [s, x] of Object.entries(kept.sites || {})) if (held.has(s) && x && there(x.ids)) sites.set(s, x);
+    for (const [id, l] of Object.entries(kept.locks || {})) {
+      if (!l || l.kind !== 'site' || !sites.has(l.site) || !there(l.ids) || locks.has(Number(id))) continue;
+      if (await chrome.tabs.get(Number(id)).catch(() => null)) locks.set(Number(id), l);
+    }
+    for (const l of [...locks.values()]) {
+      if (l.kind === 'site' || sites.has(l.site)) continue;
+      try { await lockSite(l.site, Array.isArray(l.domains) ? l.domains : []); } catch (e) { log(`couldn't lock ${l.site} in every tab again: ${e?.message ?? e}`); }
+    }
+    if (sites.size) for (const t of await chrome.tabs.query({}).catch(() => [])) await adopt(t).catch(() => {});
+    for (const id of locks.keys()) { showIcon(id, true); try { changed(id); } catch { /* nobody to tell yet */ } }
   }
 
   /** Lock a tab (or keep it locked, marking its current document too). Throws if it can't. */
@@ -588,7 +688,7 @@ export function createTabLocks({ chrome, log = () => {}, changed = () => {}, not
     await save();
     if (why !== 'closed' && why !== 'replaced') await showIcon(tabId, false); // (gone: no icon to put back)
     changed(tabId);
-    if (l.kind === 'code') await releaseSite(l.site);
+    if (l.kind !== 'site') await releaseSite(l.site);
     // tabs it opened can go too, once their own page is a new one
     for (const [id, c] of locks) if (c.parent === tabId) check(id).catch(() => {});
   }
@@ -644,12 +744,19 @@ export function createTabLocks({ chrome, log = () => {}, changed = () => {}, not
 
   return {
     ready, lock, unlock, check,
+    /**
+     * TRIF is about to reload itself (the helper installed a new version: background.js). Noted in the kept
+     * record, for a browser where nothing else tells the start after it that a kept lock's tab is still that
+     * tab (takeUp).
+     */
+    async expectReload() { await ready; if (!locks.size) return; expecting = Date.now(); await save(); },
     isLocked: (tabId) => locks.has(tabId),
     // (url: the page it was locked on, for the panel's button: a tab sent to another site shows the
     // browser's "blocked" page, and reloading that only asks for the blocked address again)
     list: () => [...locks.entries()].map(([tabId, l]) => ({
       tabId, site: l.site, url: l.url || '', since: l.since, kind: l.kind,
-      ...(l.kind === 'site' ? { from: [...locks.entries()].find(([, c]) => c.kind === 'code' && c.site === l.site)?.[0] ?? null } : {}),
+      // (from: the tab with the code or, once those have unlocked, one they opened that still keeps the site locked)
+      ...(l.kind === 'site' ? { from: (['code', 'opened'].map((k) => [...locks.entries()].find(([, c]) => c.kind === k && c.site === l.site)).find(Boolean) || [null])[0] } : {}),
     })),
     /** A document back from the back/forward cache with its marker: lock its tab again. */
     async restored(tabId, token, site, url) {

@@ -4,6 +4,7 @@
 import { safeStringify, formatError } from './runtime.js';
 import { SANDBOX_WORLD, SANDBOX_RUNTIME_ID, SES_FILE, sandboxRuntimeCode, sandboxModCode, sandboxPageCode, scriptName } from './sandbox.js';
 import { sensitiveList, patternMatches } from './agentsites.js';
+import { siteOf, inSite as nameInSite, ownsSubdomains, suffixesUnder, wildInSite } from './psl.js';
 
 // The running extension's own id: the Web Store build has a different one from the unpacked dev build
 // (whose manifest key fixes it to this fallback, also used under Node in the tests).
@@ -249,7 +250,8 @@ export function runtimeExcludes(desired, recording, model) {
   if (!model) return [];
   const used = new Set((desired || []).flatMap((m) => m.usedSites || []));
   for (const r of recording || []) used.add(r);
-  return model.splits.filter((x) => !used.has(x) && [...used].some((u) => hostInScope(x, u))).flatMap(siteExcludes).sort();
+  // (and the public suffixes inside those sites, other people's: suffixExcludes)
+  return [...new Set([...model.splits.filter((x) => !used.has(x) && [...used].some((u) => hostInScope(x, u))).flatMap(siteExcludes), ...suffixExcludes(used)])].sort();
 }
 
 /**
@@ -259,7 +261,7 @@ export function runtimeExcludes(desired, recording, model) {
 export function runtimeMatches(mods, recording = []) {
   const set = new Set();
   for (const m of mods || []) for (const p of Array.isArray(m.matches) ? m.matches : []) set.add(String(p));
-  for (const site of recording || []) { set.add(`*://${site}/*`); set.add(`*://*.${site}/*`); }
+  for (const site of recording || []) { set.add(`*://${site}/*`); if (siteHasSubdomains(site)) set.add(`*://*.${site}/*`); }
   return [...set].sort();
 }
 
@@ -300,10 +302,24 @@ export function normalizeDisabled(value) {
  * Returns {registered, errors, applied, reset, known} (`known` null when a register or update failed, as
  * then it's unclear what's registered).
  */
+/**
+ * The match patterns of `patterns` the browser takes, each tried on its own with a script that does nothing,
+ * registered and taken out again at once (a rare path: only when a union of them was refused).
+ */
+export async function patternsTaken(us, patterns) {
+  const out = [];
+  for (const p of patterns) {
+    const id = 'trif-pattern-probe';
+    try { await us.register([{ id, matches: [p], js: [{ code: '' }], runAt: 'document_idle', world: 'USER_SCRIPT' }]); out.push(p); } catch { continue; }
+    try { await us.unregister({ ids: [id] }); } catch { /* gone */ }
+  }
+  return out;
+}
+
 export async function syncUserScripts(us, { mods, runtimeCode, applied = {}, disabled = {}, offSites = {}, groupsOff = {}, recording = [], sitesOn = null, known = null, sensitive = null }) {
   // sitesOn (null: no limit): mods and recording only on the sites TRIF is on for (limitToSites).
   // `sensitive`: the sensitive sites (sensitiveSites): each of its own, with only its own mods.
-  if (sitesOn) recording = (recording || []).filter((site) => (sensitive ? siteOnFor(`https://${site}/`, sitesOn, sensitive) : (sitesOn || []).some((s) => hostInScope(site, s))));
+  if (sitesOn) recording = (recording || []).filter((site) => (sensitive ? siteOnFor(`https://${site}/`, sitesOn, sensitive) : (sitesOn || []).some((s) => inSite(site, s))));
   const errors = [];
   const desired = [];
   const seen = new Set();
@@ -415,9 +431,13 @@ export async function syncUserScripts(us, { mods, runtimeCode, applied = {}, dis
 
   if (!runtimeOk) {
     if (existing.length) await us.unregister();
-    // A mod with an invalid pattern makes the union invalid too; then the runtime goes everywhere
-    // (the mod itself fails to register and is reported).
-    try { await us.register([runtimeUserScript(runtimeCode, matches, rtExcludes)]); } catch { await us.register([runtimeUserScript(runtimeCode, ['<all_urls>'], rtExcludes)]); }
+    // A mod with a pattern the browser refuses (TRIF's checks pass https://x.com:99999/*) makes the union invalid
+    // too; then the runtime goes to the patterns the browser takes, asked one at a time (the mod itself fails to
+    // register and is reported), never to every site. None taken: no runtime (every mod's own patterns were refused too).
+    try { await us.register([runtimeUserScript(runtimeCode, matches, rtExcludes)]); } catch {
+      const taken = await patternsTaken(us, matches);
+      if (taken.length) await us.register([runtimeUserScript(runtimeCode, taken, rtExcludes)]);
+    }
     next[RUNTIME_ID] = runtimeHash;
     await syncSandboxRuntime(true);
     await registerMods(sandboxUp ? desired : desired.filter((m) => !inSandboxWorld(m)), false);
@@ -598,10 +618,13 @@ export function urlMatcher(selector) {
  * `focusedWindowId` = the last-focused normal window. Throws with a helpful message.
  * With `args.scope` (an agent run's site) only tabs on that site count, and errors never mention other
  * tabs: a run must not learn which other sites are open, or their addresses by guessing at --url.
+ * `inScope(url, scope)`: what's on the run's site (background.js inRunScope, which leaves out a sensitive site
+ * of its own inside it: a google.com run doesn't pick a docs.google.com tab, nor learn its address from a
+ * different error); without it, by the host alone.
  */
-export function selectTab(tabs, focusedWindowId, args = {}) {
+export function selectTab(tabs, focusedWindowId, args = {}, inScope = urlInScope) {
   const scope = args.scope || null;
-  if (scope) tabs = tabs.filter((x) => urlInScope(x.url || x.pendingUrl || '', scope));
+  if (scope) tabs = tabs.filter((x) => inScope(x.url || x.pendingUrl || '', scope));
   const on = scope ? ` on ${scope}` : '';
   if (args.tab !== undefined && args.tab !== null && args.tab !== '') {
     const id = Number(args.tab);
@@ -633,9 +656,9 @@ export async function lastFocusedNormalWindow(chromeApi, firefox = FIREFOX) {
 
 /**
  * Resolve a tab selector using chrome.windows/chrome.tabs: the tabs of normal windows, and those of `also`
- * (window ids: the phone view's windows, which are popups, phone.js).
+ * (window ids: the phone view's windows, which are popups, phone.js). `inScope`: selectTab's.
  */
-export async function resolveTab(chromeApi, args = {}, also = []) {
+export async function resolveTab(chromeApi, args = {}, also = [], inScope = undefined) {
   const [normal, win, extra] = await Promise.all([
     chromeApi.tabs.query({ windowType: 'normal' }),
     lastFocusedNormalWindow(chromeApi),
@@ -643,7 +666,7 @@ export async function resolveTab(chromeApi, args = {}, also = []) {
   ]);
   const tabs = [...normal, ...extra.flat().filter((t) => !normal.some((n) => n.id === t.id))];
   tabs.sort((a, b) => (a.windowId - b.windowId) || (a.index - b.index));
-  return selectTab(tabs, win?.id, args);
+  return selectTab(tabs, win?.id, args, inScope);
 }
 
 export function tabInfo(t) {
@@ -1118,17 +1141,29 @@ export const phoneBase = (s) => (isPhoneSite(s) ? String(s).slice(PHONE_PREFIX.l
 /** Whether a mod is a phone mod: its folder is a phone twin (the helper says so too: `phone`). */
 export const isPhoneMod = (mod) => !!mod && (mod.phone === true || isPhoneSite(String(mod.id || '').split('/')[0]));
 
-/** "x.com" is in scope "x.com", and so is "api.x.com"; "notx.com" isn't. */
+/**
+ * "x.com" is under "x.com", and so is "api.x.com"; "notx.com" isn't. By the names alone: "bbc.co.uk" is under
+ * "co.uk" too, which is what a pattern's `*.co.uk` means. Whether a host is in a SITE is inSite, below.
+ */
 export function hostInScope(hostname, scope) {
   scope = phoneBase(scope); // (a phone twin's pages are its site's)
   const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
   return !!scope && (h === scope || h.endsWith('.' + scope));
 }
 
+/**
+ * Whether `hostname` is in the site `site`: the site, or a name under it with no public suffix between
+ * (psl.js, the Public Suffix List: helper/lib/scope.js inSite is the same). tim.github.io isn't in github.io,
+ * nor a bucket under s3.amazonaws.com in amazonaws.com: those are other people's, sites of their own.
+ */
+export function inSite(hostname, site) {
+  return nameInSite(String(hostname || '').toLowerCase().replace(/\.$/, ''), phoneBase(String(site || '').toLowerCase()));
+}
+
 export function urlInScope(url, scope) {
   let u;
   try { u = new URL(String(url ?? '')); } catch { return false; }
-  return (u.protocol === 'http:' || u.protocol === 'https:') && hostInScope(u.hostname, scope);
+  return (u.protocol === 'http:' || u.protocol === 'https:') && inSite(u.hostname, scope);
 }
 
 // Whether a match pattern only matches pages in `scope` (not <all_urls>, any-host patterns, file://…).
@@ -1136,9 +1171,12 @@ export function patternInScope(pattern, scope) {
   const m = /^(\*|https?):\/\/([^/]*)\//i.exec(String(pattern ?? '').trim());
   if (!m) return false;
   let host = m[2].replace(/:(\*|\d+)$/, '').toLowerCase().replace(/\.$/, '');
-  if (host.startsWith('*.')) host = host.slice(2);
+  const wild = host.startsWith('*.');
+  if (wild) host = host.slice(2);
   if (!host || host.includes('*')) return false;
-  return hostInScope(host, scope);
+  // (`*.github.io`, or `*.amazonaws.com` with every bucket under s3.amazonaws.com: it reaches other people's sites)
+  const site = phoneBase(String(scope || '').toLowerCase());
+  return wild ? wildInSite(host, site) : nameInSite(host, site);
 }
 
 export function modInScope(mod, scope) {
@@ -1152,27 +1190,37 @@ export function modInScope(mod, scope) {
 // reaches its tabs, from a side-panel chat or a terminal. chrome.storage.local `sitesOn` is a sorted
 // list of registrable domains ("x.com", "bbc.co.uk"), each covering its subdomains.
 
-// Mirrors helper/lib/scope.js (a test keeps them in step).
-const MULTI_SUFFIXES = new Set([
-  'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk', 'com.au', 'net.au', 'org.au', 'edu.au', 'gov.au',
-  'co.nz', 'org.nz', 'co.jp', 'ne.jp', 'or.jp', 'ac.jp', 'com.br', 'com.mx', 'co.in', 'co.za', 'com.cn',
-  'com.tw', 'com.hk', 'co.kr', 'com.sg', 'com.tr', 'com.ar', 'co.il', 'com.my', 'co.id', 'com.ph',
-]);
-const SHARED_SUFFIXES = new Set([
-  'github.io', 'githubusercontent.com', 'vercel.app', 'netlify.app', 'pages.dev', 'workers.dev',
-  'herokuapp.com', 'blogspot.com', 'appspot.com', 'web.app', 'firebaseapp.com', 'glitch.me',
-  'substack.com', 'tumblr.com', 'wordpress.com', 'neocities.org', 'fly.dev', 'onrender.com',
-]);
+// What a registrable domain is comes from the Public Suffix List (psl.js, the same list as the helper's,
+// helper/lib/psl.js): bbc.co.uk under co.uk, and tim.github.io under github.io, where each name is someone
+// else's site. A public suffix's own page (github.io) is a site by itself, with no subdomains of its own.
 
 /** The registrable domain for a host or site name: "www.news.bbc.co.uk" -> "bbc.co.uk", "x.com" -> "x.com". */
 export function scopeFor(host) {
   if (isPhoneSite(String(host || '').trim().toLowerCase())) return PHONE_PREFIX + scopeFor(phoneBase(String(host).trim().toLowerCase()));
   const h = String(host || '').trim().toLowerCase().replace(/\.$/, '').replace(/:\d+$/, '').replace(/^www\./, '');
   if (!h || !h.includes('.') || /^[\d.]+$/.test(h) || h.includes(':') || h.startsWith('[')) return h;
-  const labels = h.split('.');
-  const last2 = labels.slice(-2).join('.');
-  const keep = MULTI_SUFFIXES.has(last2) || SHARED_SUFFIXES.has(last2) ? 3 : 2;
-  return labels.slice(-keep).join('.');
+  return siteOf(h);
+}
+
+/** Whether the names under a site are the site's own: not under a public suffix that is a site (github.io), nor an address. */
+export const siteHasSubdomains = (site) => !isIp(site) && ownsSubdomains(String(site || '').toLowerCase());
+
+/**
+ * The exclude patterns for the public suffixes inside the sites in `used` (cdn.bubble.io under bubble.io,
+ * s3.amazonaws.com under amazonaws.com): the names there are other people's sites, which a site's
+ * `*.site` pattern would otherwise reach. Not a suffix that one of `used` is under: a mod on both runs on
+ * both, and patterns can't leave the rest of that suffix out (docs/SECURITY.md "What a site is").
+ */
+export function suffixExcludes(used) {
+  const sites = [...(used || [])];
+  const out = new Set();
+  for (const u of sites) {
+    if (!siteHasSubdomains(u)) continue; // (co.uk's own page: no pattern of it reaches under it)
+    for (const n of suffixesUnder(u)) {
+      if (!sites.some((x) => x !== u && hostInScope(x, n))) siteExcludes(n).forEach((e) => out.add(e));
+    }
+  }
+  return [...out].sort();
 }
 
 /** chrome.storage.local `sitesOn`, cleaned up: unique registrable domains, sorted. */
@@ -1190,7 +1238,7 @@ export function siteOnFor(url, sitesOn, sensitive = null) {
   try { u = new URL(String(url ?? '')); } catch { return null; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
   if (sensitive) { const s = sensitive.scopeOf(u.hostname); return (sitesOn || []).includes(s) ? s : null; }
-  return (sitesOn || []).find((s) => hostInScope(u.hostname, s)) || null;
+  return (sitesOn || []).find((s) => inSite(u.hostname, s)) || null;
 }
 
 // ---- sensitive sites, each a site of its own ---------------------------------------------------------
@@ -1345,6 +1393,16 @@ export function modHome(mod, sensitive = null) {
   return sensitive ? sensitive.scopeOf(folder) : scopeFor(folder);
 }
 
+/**
+ * For a run limited to `scope`: whether `mod` is the mod of a site of its own (a sensitive one under a
+ * registrable domain; `sensitive`: sensitiveSites) other than the run's. mail.google.com's mods aren't a
+ * google.com run's to switch, though their patterns are all inside google.com.
+ */
+export function modApart(mod, scope, sensitive) {
+  const home = modHome(mod, sensitive);
+  return !!home && home !== scopeFor(home) && home !== phoneBase(scope);
+}
+
 /** Whether a match pattern's host part reaches `host` (any path): `*://*.google.com/x/*` reaches mail.google.com. */
 export function patternReachesHost(pattern, host) {
   const p = String(pattern ?? '').trim();
@@ -1414,12 +1472,18 @@ export function limitToSites(mod, sitesOn, sensitive = null) {
     const [, scheme, hostPart, path] = m;
     const port = /(:(\*|\d+))$/.exec(hostPart)?.[1] || '';
     const host = hostPart.slice(0, hostPart.length - port.length).toLowerCase();
-    const add = (s) => { used.add(s); out.add(`${scheme}://${s}${port}${path}`); out.add(`${scheme}://*.${s}${port}${path}`); };
+    // (a site and the names under it; a public suffix that is a site, github.io, has none of its own)
+    const add = (s) => { used.add(s); out.add(`${scheme}://${s}${port}${path}`); if (siteHasSubdomains(s)) out.add(`${scheme}://*.${s}${port}${path}`); };
     if (host === '*') { on.filter(allowed).forEach(add); continue; }
     const wild = host.startsWith('*.');
     const base = wild ? host.slice(2) : host;
-    const covering = sensitive ? (on.includes(sensitive.scopeOf(base)) ? sensitive.scopeOf(base) : null) : on.find((s) => hostInScope(base, s));
-    if (covering && allowed(covering)) { used.add(covering); out.add(p); continue; }
+    const covering = sensitive ? (on.includes(sensitive.scopeOf(base)) ? sensitive.scopeOf(base) : null) : on.find((s) => inSite(base, s));
+    if (covering && allowed(covering)) {
+      used.add(covering);
+      if (!(wild && !siteHasSubdomains(base))) { out.add(p); continue; }
+      // (`*.github.io` with github.io itself on: its own page, and below, the sites under it that are on)
+      out.add(`${scheme}://${base}${port}${path}`);
+    }
     // "*.co.uk" with bbc.co.uk on: just bbc.co.uk. (An exact host never covers another site.) And a
     // sensitive site's own mod with `*.google.com`: just mail.google.com.
     if (wild) for (const s of on) if (s !== covering && hostInScope(s, base) && allowed(s)) add(s);
@@ -1433,7 +1497,10 @@ export function limitToSites(mod, sitesOn, sensitive = null) {
       if ([...used].some((u) => u !== x && hostInScope(x, u))) siteExcludes(x).forEach((e) => excl.add(e));
     }
   }
-  const tag = [...used].sort().join(',');
+  // (and the public suffixes inside the sites it runs on: other people's sites)
+  suffixExcludes(used).forEach((e) => excl.add(e));
+  // ("!" after a public suffix that is a site: registered before TRIF had the list, it had the names under it too, and goes again)
+  const tag = [...used].sort().map((u) => (siteHasSubdomains(u) ? u : `${u}!`)).join(',');
   const xs = [...excl].sort();
   const limited = { ...mod, matches: [...out].sort(), hash: mod.hash ? `${mod.hash}|sites:${tag}${xs.length ? `|apart:${xs.join(',')}` : ''}` : mod.hash };
   if (xs.length) limited.excludes = [...(Array.isArray(mod.excludes) ? mod.excludes : []), ...xs];
@@ -1461,7 +1528,8 @@ export const SITE_ACCESS = !SAFARI;
  */
 const isIp = (site) => /^(\d{1,3}(\.\d{1,3}){3}|\[.*\])$/.test(site);
 export function siteOrigins(site) {
-  return isIp(site) ? [`*://${site}/*`] : [`*://*.${site}/*`];
+  // (a public suffix that is a site, github.io: its own page only, never everyone's under it)
+  return siteHasSubdomains(site) ? [`*://*.${site}/*`] : [`*://${site}/*`];
 }
 
 export function originsFor(sites) {
@@ -1510,7 +1578,7 @@ function originCovers(pattern, scheme, host, wild) {
 export function hasSiteAccess(access, site) {
   if (!access || access.all) return !!access;
   return ['http', 'https'].every((scheme) => access.origins.some((o) => originCovers(o, scheme, site, false))
-    && (isIp(site) || access.origins.some((o) => originCovers(o, scheme, site, true))));
+    && (!siteHasSubdomains(site) || access.origins.some((o) => originCovers(o, scheme, site, true))));
 }
 
 /** The sites TRIF works on: on in `sitesOn`, with access. */

@@ -22,6 +22,13 @@ header errors) is Claude's call and isn't listed, except where it also shows in 
   optional. TRIF builds the address again from the header and those values, so nothing else the mod wrote
   rides along. So no text the mod read on the page can go into an address. What's left: which of the header's
   addresses it loads, with which allowed value, and when; the server sees that.
+  - *Since 11-23 (Tim's yes):* that "what's left" is bounded for the address as a
+    whole. An address has at most 1024 forms (its ranges and lists multiplied; each parameter one more, for
+    left out), so one request is ten bits of the mod's choosing at most, thirteen with ten addresses. Before,
+    each slot was bounded on its own. And a header's addresses are all on
+    this computer or its network (localhost, 10.x, 172.16-31.x, 192.168.x, 169.254.x, 100.64-127.x, `*.local`,
+    `*.lan`, `*.internal`, `*.home.arpa`) or all on the internet, never both. The hold's sentence below is
+    unchanged for now; a new draft is with Tim (docs/0.4.0-WORDS-TO-APPROVE.md).
   - *Chose:* `{key}` takes only the latest value (not any value the server ever sent): that's what cursors
     need, and a list of many values to pick from would be a wider channel. So "details of item {id}" works
     only for the first item of the latest answer; a feed with paging works fully.
@@ -30,7 +37,9 @@ header errors) is Claude's call and isn't listed, except where it also shows in 
 - **Caps.** 2 MB an answer (said or streamed), 15 s a request (headers and body), 3 at once and 30 a minute per
   mod in a tab. Text (`text/*`) or JSON only: pictures from another server aren't this power's (none of the
   existing powers covers them either: `image-variants` is other sizes of the page's own pictures, `embeds`
-  videos a link names). Redirects only within the same origin; an answer from anywhere else is refused unread.
+  videos a link names). The caps are the mod's in the tab, across the documents and frames it loads there (a
+  `go-to` reload doesn't start the minute again). No redirects: the browser is told not to follow one
+  (`redirect: 'manual'`), so the listed server can't point the request at another host; the mod gets an error.
 - **Access.** The browser's access to each site it loads from is the usual per-site one (`*://*.<site>/*`, as
   Connect asks), requested when the user clicks Allow on the mod (in that click; nothing's asked if TRIF has it).
   Declined: the mod stays waiting, with the error below. Taken away later: the row shows **needs access**.

@@ -1,0 +1,353 @@
+{
+ "data": {
+  "xdt_api__v1__feed__timeline__connection": {
+   "edges": [
+    {
+     "node": {
+      "media": {
+       "pk": "3001",
+       "id": "3001_101",
+       "code": "C3001",
+       "taken_at": 1795000001,
+       "user": {
+        "pk": "101",
+        "username": "ann",
+        "full_name": "Ann",
+        "is_verified": false,
+        "friendship_status": {
+         "following": true
+        }
+       },
+       "caption": {
+        "text": "post 3001"
+       },
+       "image_versions2": {
+        "candidates": [
+         {
+          "url": "https://scontent.cdninstagram.com/v/t51/3001.jpg?stp=dst-jpg&_nc_ht=x",
+          "width": 1080,
+          "height": 1350
+         }
+        ]
+       },
+       "like_count": 1,
+       "has_liked": false,
+       "inventory_source": "media_or_ad"
+      },
+      "explore_story": null,
+      "ad": null,
+      "suggested_users": null,
+      "__typename": "XDTFeedItem"
+     },
+     "cursor": "c1"
+    },
+    {
+     "node": {
+      "media": null,
+      "explore_story": {
+       "media": {
+        "pk": "3002",
+        "id": "3002_103",
+        "code": "C3002",
+        "taken_at": 1795000002,
+        "user": {
+         "pk": "103",
+         "username": "cal",
+         "full_name": "Cal",
+         "is_verified": false,
+         "friendship_status": {
+          "following": false
+         }
+        },
+        "caption": {
+         "text": "post 3002"
+        },
+        "image_versions2": {
+         "candidates": [
+          {
+           "url": "https://scontent.cdninstagram.com/v/t51/3002.jpg?stp=dst-jpg&_nc_ht=x",
+           "width": 1080,
+           "height": 1350
+          }
+         ]
+        },
+        "like_count": 2,
+        "has_liked": false,
+        "inventory_source": "explore_story"
+       }
+      },
+      "ad": null,
+      "suggested_users": null,
+      "__typename": "XDTFeedItem"
+     },
+     "cursor": "c2"
+    },
+    {
+     "node": {
+      "media": {
+       "pk": "3003",
+       "id": "3003_102",
+       "code": "C3003",
+       "taken_at": 1795000003,
+       "user": {
+        "pk": "102",
+        "username": "bea",
+        "full_name": "Bea",
+        "is_verified": true,
+        "friendship_status": {
+         "following": true
+        }
+       },
+       "caption": {
+        "text": "post 3003"
+       },
+       "image_versions2": {
+        "candidates": [
+         {
+          "url": "https://scontent.cdninstagram.com/v/t51/3003.jpg?stp=dst-jpg&_nc_ht=x",
+          "width": 1080,
+          "height": 1350
+         }
+        ]
+       },
+       "like_count": 3,
+       "has_liked": false,
+       "inventory_source": "media_or_ad",
+       "floating_context_items": [
+        {
+         "floating_context_item_type": "REPOSTED_BY",
+         "text": "Ann reposted"
+        }
+       ]
+      },
+      "explore_story": null,
+      "ad": null,
+      "suggested_users": null,
+      "__typename": "XDTFeedItem"
+     },
+     "cursor": "c3"
+    },
+    {
+     "node": {
+      "media": {
+       "pk": "3004",
+       "id": "3004_103",
+       "code": "C3004",
+       "taken_at": 1795000004,
+       "user": {
+        "pk": "103",
+        "username": "cal",
+        "full_name": "Cal",
+        "is_verified": false,
+        "friendship_status": {
+         "following": false
+        }
+       },
+       "caption": {
+        "text": "post 3004"
+       },
+       "image_versions2": {
+        "candidates": [
+         {
+          "url": "https://scontent.cdninstagram.com/v/t51/3004.jpg?stp=dst-jpg&_nc_ht=x",
+          "width": 1080,
+          "height": 1350
+         }
+        ]
+       },
+       "like_count": 4,
+       "has_liked": false,
+       "inventory_source": "media_or_ad",
+       "floating_context_items": [
+        {
+         "floating_context_item_type": "REPOSTED_BY",
+         "text": "Bea reposted"
+        }
+       ]
+      },
+      "explore_story": null,
+      "ad": null,
+      "suggested_users": null,
+      "__typename": "XDTFeedItem"
+     },
+     "cursor": "c4"
+    },
+    {
+     "node": {
+      "media": {
+       "pk": "3005",
+       "id": "3005_102",
+       "code": "C3005",
+       "taken_at": 1795000005,
+       "user": {
+        "pk": "102",
+        "username": "bea",
+        "full_name": "Bea",
+        "is_verified": true,
+        "friendship_status": {
+         "following": true
+        }
+       },
+       "caption": {
+        "text": "post 3005"
+       },
+       "image_versions2": {
+        "candidates": [
+         {
+          "url": "https://scontent.cdninstagram.com/v/t51/3005.jpg?stp=dst-jpg&_nc_ht=x",
+          "width": 1080,
+          "height": 1350
+         }
+        ]
+       },
+       "like_count": 5,
+       "has_liked": false,
+       "inventory_source": "media_or_ad",
+       "ai_label_info": {
+        "subtitle_text": "AI info",
+        "gen_ai_detection_method": {
+         "detection_method": "SELF_DISCLOSURE"
+        },
+        "attribution_label_text": null
+       }
+      },
+      "explore_story": null,
+      "ad": null,
+      "suggested_users": null,
+      "__typename": "XDTFeedItem"
+     },
+     "cursor": "c5"
+    },
+    {
+     "node": {
+      "media": null,
+      "explore_story": null,
+      "ad": {
+       "items": [
+        {
+         "pk": "3006",
+         "id": "3006_103",
+         "code": "C3006",
+         "taken_at": 1795000006,
+         "user": {
+          "pk": "103",
+          "username": "cal",
+          "full_name": "Cal",
+          "is_verified": false,
+          "friendship_status": {
+           "following": false
+          }
+         },
+         "caption": {
+          "text": "post 3006"
+         },
+         "image_versions2": {
+          "candidates": [
+           {
+            "url": "https://scontent.cdninstagram.com/v/t51/3006.jpg?stp=dst-jpg&_nc_ht=x",
+            "width": 1080,
+            "height": 1350
+           }
+          ]
+         },
+         "like_count": 6,
+         "has_liked": false,
+         "inventory_source": "ad"
+        }
+       ],
+       "ad_id": "ad-77"
+      },
+      "suggested_users": null,
+      "__typename": "XDTFeedItem"
+     },
+     "cursor": "c6"
+    },
+    {
+     "node": {
+      "media": {
+       "pk": "3007",
+       "id": "3007_101",
+       "code": "C3007",
+       "taken_at": 1795000007,
+       "user": {
+        "pk": "101",
+        "username": "ann",
+        "full_name": "Ann",
+        "is_verified": false,
+        "friendship_status": {
+         "following": true
+        }
+       },
+       "caption": {
+        "text": "post 3007"
+       },
+       "image_versions2": {
+        "candidates": [
+         {
+          "url": "https://scontent.cdninstagram.com/v/t51/3007.jpg?stp=dst-jpg&_nc_ht=x",
+          "width": 1080,
+          "height": 1350
+         }
+        ]
+       },
+       "like_count": 7,
+       "has_liked": false,
+       "inventory_source": "mixed_unconnected"
+      },
+      "explore_story": null,
+      "ad": null,
+      "suggested_users": null,
+      "__typename": "XDTFeedItem"
+     },
+     "cursor": "c7"
+    },
+    {
+     "node": {
+      "media": {
+       "pk": "3008",
+       "id": "3008_101",
+       "code": "C3008",
+       "taken_at": 1795000008,
+       "user": {
+        "pk": "101",
+        "username": "ann",
+        "full_name": "Ann",
+        "is_verified": false,
+        "friendship_status": {
+         "following": true
+        }
+       },
+       "caption": {
+        "text": "post 3008"
+       },
+       "image_versions2": {
+        "candidates": [
+         {
+          "url": "https://scontent.cdninstagram.com/v/t51/3008.jpg?stp=dst-jpg&_nc_ht=x",
+          "width": 1080,
+          "height": 1350
+         }
+        ]
+       },
+       "like_count": 8,
+       "has_liked": false,
+       "inventory_source": "media_or_ad"
+      },
+      "explore_story": null,
+      "ad": null,
+      "suggested_users": null,
+      "__typename": "XDTFeedItem"
+     },
+     "cursor": "c8"
+    }
+   ],
+   "page_info": {
+    "end_cursor": "c8",
+    "has_next_page": true
+   }
+  }
+ },
+ "extensions": {
+  "is_final": true
+ }
+}

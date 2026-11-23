@@ -95,7 +95,7 @@ function checkRules(spec) {
 // space, a url() as `url()`), and each url()'s address as written.
 function cssScan(css) {
   css = String(css);
-  let flat = '';
+  let flat = '', tight = ''; // (tight: the same with comments as nothing at all, which is how CSS reads them between tokens)
   const urls = [];
   const WS = ' \t\n\r\f';
   const stringEnd = (i) => { // (i: the opening quote; the index after the closing one, or -1)
@@ -110,7 +110,7 @@ function cssScan(css) {
   };
   for (let i = 0; i < css.length;) {
     const c = css[i];
-    if (c === '"' || c === "'") { const e = stringEnd(i); if (e === -1) return { error: 'a quoted string that isn\'t closed on its line' }; flat += ' '; i = e; continue; }
+    if (c === '"' || c === "'") { const e = stringEnd(i); if (e === -1) return { error: 'a quoted string that isn\'t closed on its line' }; flat += ' '; tight += ' '; i = e; continue; }
     if (c === '\\') return { error: 'a backslash escape outside a string' };
     if (c === '/' && css[i + 1] === '*') { const e = css.indexOf('*/', i + 2); if (e === -1) return { error: 'an unclosed comment' }; flat += ' '; i = e + 2; continue; }
     if ((c === 'u' || c === 'U') && /^url\($/i.test(css.slice(i, i + 4))) {
@@ -132,20 +132,23 @@ function cssScan(css) {
         j = e;
       }
       urls.push(arg);
-      flat += 'url()';
+      flat += 'url()'; tight += 'url()';
       i = j + 1;
       continue;
     }
-    flat += c;
+    flat += c; tight += c;
     i++;
   }
-  return { flat, urls };
+  return { flat, tight, urls };
 }
 
 // Selectors that read what's typed in a field: the value attribute (React keeps it in step with what's typed,
 // passwords too) and :autofill. Refused in style mods' selectors and CSS as in boxed mods' (sandbox.js
 // READS_FIELDS): nothing a style mod has can carry the answer anywhere, and this keeps it that way.
 const READS_FIELDS = /\[\s*(?:[\w*-]*\|)?value\b|:(?:-webkit-)?autofill\b/i;
+// (asked of the text both ways cssScan gives it: a comment as a space, and as nothing, which is what it is to CSS
+// between two tokens: `[/**/value` is `[value`, `:/**/autofill` is `:autofill`)
+const readsFields = (r) => READS_FIELDS.test(r.flat) || READS_FIELDS.test(r.tight);
 
 /**
  * CSS a rules mod may have: anything that changes how the page looks, but nothing that loads from an
@@ -162,7 +165,7 @@ function checkCss(css) {
   if (/expression\s*\(|-moz-binding|(?<![\w-])(?:-ms-)?behavior\s*:/.test(text)) return 'that property runs code';
   // url(…): only data:
   for (const a of r.urls) if (!/^\s*data:/i.test(a)) return 'url() loads from an address: only data: is allowed in a style mod';
-  if (READS_FIELDS.test(r.flat)) return 'CSS can\'t select by the value attribute or :autofill (it would read what\'s typed in a field)';
+  if (readsFields(r)) return 'CSS can\'t select by the value attribute or :autofill (it would read what\'s typed in a field)';
   return null;
 }
 
@@ -175,7 +178,7 @@ function checkSelector(sel) {
   const bad = /[{};@]/.exec(r.flat);
   if (bad) return `"${bad[0]}" can't be in a selector here`;
   if (r.urls.length) return 'a selector has no url()';
-  if (READS_FIELDS.test(r.flat)) return 'a selector can\'t name the value attribute or :autofill (it would read what\'s typed in a field)';
+  if (readsFields(r)) return 'a selector can\'t name the value attribute or :autofill (it would read what\'s typed in a field)';
   return null;
 }
 

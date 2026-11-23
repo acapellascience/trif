@@ -136,6 +136,10 @@ function isDefaultHome(home) {
 //   a workspace elsewhere ($TRIF_HOME, --home): <workspace>-private beside it
 //   $TRIF_PRIVATE overrides all of these (not inside the workspace, nor holding it).
 const PRIVATE_FILES = ['config.json', 'safari-token', 'helper.log', 'helper.log.1', 'safari-bridge.err', 'runs', 'screenshots'];
+// A file in the private folder that says it has been this workspace's since then (migrate.js migratePrivate writes
+// it, the first time it runs). From then on a config.json in the workspace is nobody's settings: the workspace is
+// where things other than the helper write.
+const PRIVATE_MARK = 'private-since';
 
 function defaultPrivateDir({ env = process.env, platform = process.platform, homedir = os.homedir() } = {}) {
   if (platform === 'darwin') return path.join(homedir, 'Library', 'Application Support', NAME);
@@ -163,8 +167,10 @@ function configFile(home) { return path.join(privateDir(home), 'config.json'); }
 
 function readConfig(home) {
   let file = configFile(home);
-  // (Before migratePrivate has run, e.g. a helper restarting onto new code: where it was until 0.2.0.)
-  if (!fs.existsSync(file) && fs.existsSync(path.join(home, 'config.json'))) file = path.join(home, 'config.json');
+  // (Before migratePrivate has run, e.g. a helper restarting onto new code: where it was until 0.2.0. Never once
+  // it has run: an install that changed no setting has no private config.json either, and one put in the
+  // workspace then would be read as the helper's settings: PRIVATE_MARK.)
+  if (!fs.existsSync(file) && !fs.existsSync(path.join(path.dirname(file), PRIVATE_MARK)) && fs.existsSync(path.join(home, 'config.json'))) file = path.join(home, 'config.json');
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return { config: {}, error: null }; }
   try {
@@ -223,5 +229,5 @@ module.exports = {
   HOST_NAME, DEV_EXTENSION_ID, FIREFOX_EXTENSION_ID, STORE_EXTENSION_IDS, EXTENSION_ID, EXTENSION_ORIGIN, HELPER_DIR, REPO_ROOT,
   HOST_JS, CLI_JS, APP_DIR_NAME, VERSION,
   expandHome, defaultHome, resolveHome, readConfig, workspace, examplesDir, isGitCheckout, extensionIds, extensionOrigins,
-  PRIVATE_FILES, defaultPrivateDir, privateDir, privateDirInfo, configFile,
+  PRIVATE_FILES, PRIVATE_MARK, defaultPrivateDir, privateDir, privateDirInfo, configFile,
 };

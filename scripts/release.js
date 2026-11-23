@@ -293,6 +293,28 @@ function modsFeedEntries({ root = ROOT, commit, since, minTrif, only = null, lis
   return { mods, problems, notes };
 }
 
+/**
+ * What the feed would sign of each mod (`ids`) beyond the release's: the commits since `since` (the last
+ * release's tag) that touched its file, each with its author, and the size of the change. Lines to print
+ * before the confirmation: a change someone else merged meanwhile is signed with the one meant, and the id,
+ * version and size alone don't show it.
+ */
+function modsFeedChanges({ root = ROOT, commit, since, ids }) {
+  const git = (args) => {
+    try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); } catch { return ''; }
+  };
+  const out = [];
+  for (const id of ids) {
+    const file = `examples/sites/${id}.js`;
+    const log = git(['log', '--format=%h %an %s', `${since}..${commit}`, '--', file]).split('\n').filter(Boolean);
+    const stat = git(['diff', '--shortstat', since, commit, '--', file]);
+    out.push(`  ${id}: ${log.length} commit${log.length === 1 ? '' : 's'} since ${since}${stat ? ` (${stat.replace(/^1 file changed, /, '')})` : ''}`);
+    for (const l of log) out.push(`    ${l}`);
+    if (!log.length) out.push('    (no commit found for it: look at the diff before signing)');
+  }
+  return out;
+}
+
 /** updates/mods.json signed again at `now`, the same mods (refresh-feed). Returns {feed, sig}. */
 function refreshModsFeed(bytes, sig, { pub, priv, now = new Date() }) {
   let f;
@@ -414,6 +436,8 @@ async function modsFeedCommand({ dryRun, only, minTrif }) {
   console.log(`\n${path.relative(ROOT, feedPath)}: ${ids.length ? `${ids.length} mod${ids.length === 1 ? '' : 's'} newer than TRIF ${pkg.version}'s` : `no mods (installs drop what an earlier feed had)`}, at ${commit.slice(0, 7)}:`);
   for (const id of ids) console.log(`  ${id}  version ${entries.mods[id].version}, ${entries.mods[id].size} bytes, for TRIF ${entries.mods[id].minTrif} and later`);
   console.log(`Signed for ${signed}; installs accept it until ${feedStaleOn(signed)}.`);
+  // (what each of them is, beyond the release's: every commit that touched it, and by whom)
+  if (ids.length) console.log(`\nWhat this signs, since ${since}:\n${modsFeedChanges({ commit, since, ids }).join('\n')}`);
   if (dryRun) { console.log('Dry run: updates/ unchanged.'); return; }
 
   const answer = await ask(`Publish the mods feed (${ids.length} mod${ids.length === 1 ? '' : 's'}) to github.com/${repo}, main? Installs pick it up within a day. Type "mods" to confirm: `);
@@ -485,6 +509,12 @@ function preflight(version, { dryRun }) {
     try { keyOk = crypto.verify(null, probe, pub, crypto.sign(null, probe, priv)); } catch { keyOk = false; }
     if (!keyOk) problems.push(`the keychain's ${KEY_SERVICE} doesn't match helper/lib/release-key.js`);
   }
+  // The Public Suffix List (what a site is: helper/lib/psl-data.js) goes out fresh with each release.
+  const psl = require('./psl');
+  for (const p of psl.problems()) problems.push(p);
+  let pslAge = null;
+  try { pslAge = psl.ageDays(); } catch { /* (unreadable: psl.problems said so) */ }
+  if (pslAge !== null && pslAge > psl.MAX_AGE_DAYS) problems.push(`the Public Suffix List in TRIF was taken ${pslAge} days ago: run node scripts/psl.js and commit what it writes (a release takes one no older than ${psl.MAX_AGE_DAYS} days)`);
   if (sh('git', ['status', '--porcelain'])) problems.push('the working tree has uncommitted changes');
   // main, or release-<version>: a release cut from an earlier commit than main (0.2.5: 0.2.4 plus a few
   // changes, while main moved on). Installs read the feeds from main, so on a release branch they go live
@@ -722,4 +752,4 @@ if (require.main === module) {
   else release(cmd, { dryRun: flags.has('--dry-run'), skipTests: flags.has('--skip-tests') }).catch((e) => fail(e.stack || e.message));
 }
 
-module.exports = { modsFeedBytes, modsFeedEntries, refreshModsFeed, AMO_ISSUER, AMO_SECRET, keychain, keychainItem, keychainWriteInput, saveKeychainItem, refreshFeed, feedStaleOn, webExtSignArgs, webExtEnv, WEB_EXT_CONFIG, changelogSection, unreleasedSection, changelogSummary, unwrapMarkdown, summaryProblem, panelNotes, remoteRepo, repoMismatch, latestFeed, signBytes, firefoxFeed, bump, xpiMatches, releaseAssets };
+module.exports = { modsFeedBytes, modsFeedEntries, modsFeedChanges, refreshModsFeed, AMO_ISSUER, AMO_SECRET, keychain, keychainItem, keychainWriteInput, saveKeychainItem, refreshFeed, feedStaleOn, webExtSignArgs, webExtEnv, WEB_EXT_CONFIG, changelogSection, unreleasedSection, changelogSummary, unwrapMarkdown, summaryProblem, panelNotes, remoteRepo, repoMismatch, latestFeed, signBytes, firefoxFeed, bump, xpiMatches, releaseAssets };

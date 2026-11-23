@@ -7,15 +7,15 @@ import {
   normalizeUrl, normalizeSite, hostMatchesSite, buildRunCode, buildPollCode, parseRunEnvelope, pageGuard,
   firstInjectionResult, withTimeout, filterRequests, nextBackoff, chromeVersion, toolLine,
   normalizeDisabled, modAppliesTo, urlInScope, modInScope, applyStartOff, applyAbsorbed, findRenames, carryRenames, renameInOrder, normalizeModOrder, modSites,
-  normalizeOffSites, offSiteName, offOnSite, hostInScope, withOffSites, normalizeGroupsOff, switchGroup, offSitesFor, GROUPS, scopeFor, normalizeSitesOn, siteOnFor, sitesInUse, limitToSites, applyStartSites, switchSite, fromOtherBrowser, timedUserScripts, capChat,
+  normalizeOffSites, offSiteName, offOnSite, hostInScope, inSite, withOffSites, normalizeGroupsOff, switchGroup, offSitesFor, GROUPS, scopeFor, normalizeSitesOn, siteOnFor, sitesInUse, limitToSites, applyStartSites, switchSite, fromOtherBrowser, timedUserScripts, capChat,
   ALL_ACCESS, readAccess, activeSites, hasSiteAccess, siteOrigins, siteState, siteRefusal, everySiteOrigins,
-  sensitiveSites, sensitiveHit, sensitiveListSites, sensitivePlan, normalizeSiteList, normalizePending, modHome,
+  sensitiveSites, sensitiveHit, sensitiveListSites, sensitivePlan, normalizeSiteList, normalizePending, modHome, modApart,
   FEATURES, ModsParts, fillSameMods, storedMods, modsStorageState, modsStoragePlan, normalizeStarter, applyReadded, normalizeReadded,
   applyNewMods, applyChatWaiting, normalizeNewOff, MOD_GROUPS, modGroup, groupWord, sandboxFallback, inSandboxWorld, sandboxRuntimeScript, SAFARI, siteForUrl, PHONE_PREFIX, isPhoneSite, phoneBase, isPhoneMod,
   PANEL_OPEN_WAIT_MS, PANEL_LATE_MS, panelWindowUrl, panelWindowTarget, panelWindowBounds, panelWindowClick, panelQuery, isRobotless,
   QUEUE_MAX, CHAT_TEXT_MAX, normalizeQueue, queuedMessage, queueAfterRun,
 } from './lib.js';
-import { recordErrors, recordMatches, loadVerdicts, dropWeakEvidence, markNotBroken, openErrors, dismiss as dismissError, keepLogs, fixPrompt } from './modhealth.js';
+import { recordErrors, recordMatches, loadVerdicts, dropWeakEvidence, markNotBroken, openErrors, dismiss as dismissError, keepLogs, fixPrompt, takeAutoFix } from './modhealth.js';
 import { SANDBOX_WORLD, SANDBOX_CSP, SETTINGS_MAX, SETTINGS_SITE_MAX, BOX_RUN_POWERS, sandboxModCode } from './sandbox.js';
 import { runtimeCode } from './runtime.js';
 import { sweepPage } from './sweep.js';
@@ -382,7 +382,10 @@ chrome.storage.onChanged?.addListener((changes, area) => {
     // (a host added to the list is a site of its own from now on: blocked, or asked about, once)
     ready.then(() => considerSensitive(sensitiveListSites(state.sensitiveSites), { tabs: true })).catch((e) => log('warn', `sensitive sites: ${errMsg(e)}`));
   }
-  if (changes.agentSites || changes.sensitiveSites || changes.modsReadable) notifyPanels();
+  if (changes.agentSites || changes.sensitiveSites || changes.modsReadable) {
+    notifyPanels();
+    reportSiteSettings();
+  }
   // Robotless on or off (the panel's Settings, or its "Use robotless"): every tab's face follows.
   if (changes.settings) { const r = isRobotless(changes.settings.newValue); if (r !== state.robotless) { state.robotless = r; showFaces(); } }
 });
@@ -861,11 +864,13 @@ function onSandboxMessage(msg, sender, sendResponse) {
 // against this background's own copy of the mod's header (state.mods, from the helper), never the message's;
 // the values a server sent back ({next_cursor}) are kept here too, per tab, frame and mod, for the document they
 // came to (a new document starts again). GET, no body, only Accept, no cookies (`credentials: 'omit'`), no
-// referrer; redirects only within the origin; 2 MB, 15 s, 3 at once and 30 a minute per mod in a tab; text or
-// JSON. The browser's access to the address's site is the usual per-site one, asked for when the user allows
+// referrer; no redirects; 2 MB, 15 s, 3 at once and 30 a minute per mod in a tab, counted across the tab's
+// documents and frames (`loadRate`: a go-to reload doesn't start the minute again); text
+// or JSON. The browser's access to the address's site is the usual per-site one, asked for when the user allows
 // the mod (sidepanel.js decideApproval) or from the mod's row (its "needs access" tag).
-const loadState = new Map(); // "<tab> <frame> <mod>" -> {doc, returned: Map, times: [], inFlight}
-chrome.tabs.onRemoved?.addListener((tabId) => { for (const k of loadState.keys()) if (k.startsWith(`${tabId} `)) loadState.delete(k); });
+const loadState = new Map(); // "<tab> <frame> <mod>" -> {doc, returned: Map}
+const loadRate = new Map(); // "<tab> <mod>" -> {times: [], inFlight}
+chrome.tabs.onRemoved?.addListener((tabId) => { for (const map of [loadState, loadRate]) for (const k of map.keys()) if (k.startsWith(`${tabId} `)) map.delete(k); });
 /** The sites a mod's load power reaches (for the browser's access): [site], each as scopeFor has it. */
 function loadSites(m) {
   const out = [];
@@ -886,7 +891,9 @@ async function loadForMod(modId, msg, sender) {
   const k = `${tab} ${sender.frameId || 0} ${modId}`;
   const doc = String(sender.documentId || '');
   let st = loadState.get(k);
-  if (!st || st.doc !== doc) { st = { doc, returned: new Map(), times: [], inFlight: 0 }; loadState.set(k, st); }
+  if (!st || st.doc !== doc) { st = { doc, returned: new Map() }; loadState.set(k, st); }
+  let rate = loadRate.get(`${tab} ${modId}`);
+  if (!rate) { rate = { times: [], inFlight: 0 }; loadRate.set(`${tab} ${modId}`, rate); }
   const hit = matchLoad(typeof msg.url === 'string' ? msg.url : null, parsed, st.returned);
   if (!hit.ok) return { ok: false, error: `trif.load: ${hit.error}` };
   const u = new URL(hit.url);
@@ -895,7 +902,7 @@ async function loadForMod(modId, msg, sender) {
   if (SITE_ACCESS && !(await chrome.permissions.contains({ origins: [`${u.protocol}//${host}/*`] }).catch(() => false))) {
     return { ok: false, error: `trif.load: TRIF doesn't have your browser's access to ${host} yet, so it can't load from there: click "needs access" on the mod's row in TRIF's panel` };
   }
-  const busy = loadStart(st);
+  const busy = loadStart(rate);
   if (busy) return { ok: false, error: `trif.load: ${busy}` };
   try {
     const out = await fetchLoad((url, init) => fetch(url, init), hit, as);
@@ -905,8 +912,20 @@ async function loadForMod(modId, msg, sender) {
   } catch (e) {
     return { ok: false, error: `trif.load: ${e instanceof LoadError ? e.message : errMsg(e).slice(0, 300)}` };
   } finally {
-    loadDone(st);
+    loadDone(rate);
   }
+}
+
+// "Agent on this site" and which sites' mods other chats may read, for the helper, which keeps them for runs the
+// panel doesn't start (a paired phone's: helper/lib/sitecombos.js agentOffAt): told when they change, not only
+// with the next report of the mods. Once per change (this page's own write also comes back through storage).
+let siteSettingsSaid = null;
+function reportSiteSettings() {
+  const msg = { type: 'siteSettings', visibility: modsVisibility({ choices: state.modsReadable, sensitive: state.sensitiveSites }), agentSites: state.agentSites };
+  const key = JSON.stringify(msg);
+  if (key === siteSettingsSaid || !state.port) return;
+  siteSettingsSaid = key;
+  post(msg);
 }
 
 function reportApplied(res) {
@@ -915,7 +934,8 @@ function reportApplied(res) {
   let splits = [];
   try { splits = sens().splits; } catch { /* none yet */ }
   // (and which sites' mods chats on other sites may not read, for runs the panel doesn't start: agentsites.js)
-  post({ type: 'modsApplied', registered: res.registered, errors: res.errors, splits, phoneSwitches: phoneSwitchesNow(), visibility: modsVisibility({ choices: state.modsReadable, sensitive: state.sensitiveSites }) });
+  // (and "Agent on this site", the user's choices: a run a paired phone starts has no panel to say them)
+  post({ type: 'modsApplied', registered: res.registered, errors: res.errors, splits, phoneSwitches: phoneSwitchesNow(), visibility: modsVisibility({ choices: state.modsReadable, sensitive: state.sensitiveSites }), agentSites: state.agentSites });
   notifyPanels();
 }
 
@@ -1221,7 +1241,9 @@ async function onOtherHelperMessage(msg) {
     // The helper installed a new version (or found one installed): reload onto it. Chrome reads the
     // unpacked extension's files again; either browser starts the new helper on reconnect.
     console.log('[TRIF] reloading:', msg.reason);
-    setTimeout(() => chrome.runtime.reload(), 100);
+    // (a tab locked now stays locked across it: the locks note that this reload is TRIF's own, tablock.js takeUp)
+    const go = () => setTimeout(() => chrome.runtime.reload(), 100);
+    tabLocks.expectReload().then(go, go);
   }
 }
 
@@ -1302,7 +1324,9 @@ function stayedOnSite(endedAt, scope, asked) {
 
 async function scopedTab(args) {
   await phones.ready;
-  const tab = await resolveTab(chrome, args, phones.windows());
+  // (a run's tabs: its site's, without the sensitive sites of their own inside it, so --url can't pick one of
+  // those, or tell by the error what its address is)
+  const tab = await resolveTab(chrome, args, phones.windows(), inRunScope);
   checkScopeUrl(tab.url || tab.pendingUrl || '', args.scope, `tab ${tab.id}`);
   return tab;
 }
@@ -1530,6 +1554,9 @@ const commands = {
       stitch: stitchShots,
       onProbe: rememberProbe,
       checkUrl: (url) => checkScopeUrl(url, args.scope, 'the copy'),
+      // (a run's copy stays on the run's site while it loads and after, as its navigate and open do: a hop to
+      // another site is blocked before any request goes there)
+      guard: args.scope ? (tabId) => guardedLoad(tabId, args.scope) : null,
       // (what's showing as the picture is taken: still this run's site, and one the agent may look at)
       checkShown: (url) => {
         checkScopeUrl(url, args.scope, 'the tab now showing');
@@ -1610,9 +1637,12 @@ const commands = {
     if (!mod) throw new Error(`no mod ${id} (run \`trif status\` to list mods)`);
     const site = args.site == null || args.site === '' ? null : offSiteName(args.site);
     if (args.site != null && args.site !== '' && !site) throw new Error(`"${args.site}" isn't a site (use a hostname like twitter.com)`);
-    if (args.scope && !(site ? hostInScope(site, args.scope) : modInScope(mod, args.scope))) {
+    // (the run's site, not a sensitive site of its own inside it: mail.google.com for a google.com run)
+    if (args.scope && !(site ? hostInScope(site, args.scope) && siteOfHost(site) === args.scope : modInScope(mod, args.scope))) {
       throw new Error(`${site ? `${site} is` : `${id} runs`} outside ${args.scope}, and this agent run is limited to ${args.scope}`);
     }
+    // (nor such a site's mod, by its folder: its patterns are all inside the run's site by name)
+    if (args.scope && modApart(mod, args.scope, sens())) throw new Error(`${id} runs outside ${args.scope}, and this agent run is limited to ${args.scope}`);
     // (the phone view is a TRIF of its own: its runs switch phone mods, a desktop run desktop ones: phone.js)
     if (args.scope && isPhoneMod(mod) !== !!args.phoneRun) {
       throw new Error(args.phoneRun ? `${id} is a desktop mod: this run is in the phone view, which switches only its own mods (sites/phone~${args.scope}/)` : `${id} is a phone mod: switch it from the phone view's chat`);
@@ -1675,7 +1705,8 @@ const commands = {
     if (!id) throw new Error('missing mod id');
     const mod = state.mods.find((m) => m.id === id);
     if (!mod) throw new Error(`no mod ${id} (run \`trif status\` to list mods)`);
-    if (args.scope && !modInScope(mod, args.scope)) throw new Error(`${id} runs outside ${args.scope}, and this agent run is limited to ${args.scope}`);
+    // (its site's mods: not those of a sensitive site of its own inside it, mail.google.com's for a google.com run)
+    if (args.scope && (!modInScope(mod, args.scope) || modApart(mod, args.scope, sens()))) throw new Error(`${id} runs outside ${args.scope}, and this agent run is limited to ${args.scope}`);
     if (args.scope && isPhoneMod(mod) !== !!args.phoneRun) {
       throw new Error(args.phoneRun ? `${id} is a desktop mod: this run is in the phone view, which has only its own mods (sites/phone~${args.scope}/)` : `${id} is a phone mod: this run is on the desktop site, which has only its desktop mods`);
     }
@@ -1684,7 +1715,7 @@ const commands = {
       let u = null;
       try { u = new URL(String(args.page)); } catch { /* below */ }
       if (!u || !/^https?:$/.test(u.protocol)) throw new Error(`"${String(args.page).slice(0, 200)}" isn't a page's address (like https://example.com/home)`);
-      if (args.scope && !hostInScope(u.hostname, args.scope)) throw new Error(`${u.hostname} is outside ${args.scope}, and this agent run is limited to ${args.scope}`);
+      if (args.scope && !inRunScope(u.href, args.scope)) throw new Error(`${u.hostname} is outside ${args.scope}, and this agent run is limited to ${args.scope}`);
       page = u.href.split(/[?#]/)[0];
     }
     const fps = markNotBroken(state.health, mod, page);
@@ -1790,8 +1821,9 @@ async function runCommand(cmd, args, reqId = null) {
   const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : null;
   if (!fn) throw new Error(`unknown command: ${cmd}`);
   // (a run from the phone view has its site's phone twin as its scope, phone~x.com: its pages are the site's,
-  // which is all the page commands check; `phoneRun` says where it came from)
-  if (args && isPhoneSite(args.scope)) { args.scope = phoneBase(args.scope); args.phoneRun = true; }
+  // which is all the page commands check; `phoneRun` says where it came from: set here from the scope alone,
+  // never taken from the request, where a desktop run's hand-written one could say it)
+  if (args && isPhoneSite(args.scope)) { args.scope = phoneBase(args.scope); args.phoneRun = true; } else if (args) delete args.phoneRun;
   await agentGate(cmd, args, reqId);
   return fn(args, reqId);
 }
@@ -1851,6 +1883,25 @@ function healthOfPage(since, styleSel, sandbox) {
 // (in the phone view's tab only phone mods run, in every other tab only the rest: lib.js phoneGate; so its health
 // checks, its badge and `trif status` are about its own mods)
 const runsInTab = (m, tabId) => isPhoneMod(m) === (tabId !== undefined && tabId !== null && phones.isPhone(tabId));
+// Whose word a mod's errors and logs are. The page's own world (window.__webmods) is the
+// page's to write: its scripts can put any mod's id on an entry. A mod that runs in TRIF's world keeps its errors
+// there (sandbox.js), and a style mod has no code to fail, so for those the page's world isn't asked; a free mod
+// runs in the page, so its entries can only be read there, and are marked (`fromPage`: never the start of a run
+// by itself, announceBreak). The click guard's entries (kind 'clickjack', runtime.js clickGuard) are marked the
+// same way. `world`: 'page' or 'box'.
+const inBox = (m) => state.canSandbox === true && inSandboxWorld(m);
+function ownWord(entries, world, byId) {
+  const out = [];
+  for (const e of Array.isArray(entries) ? entries : []) {
+    const m = e && byId.get(String(e.mod || ''));
+    if (!m) continue;
+    if (world === 'box') { if (inBox(m)) out.push(e); continue; }
+    if (e.kind === 'clickjack') { out.push({ ...e, fromPage: true }); continue; }
+    if (inBox(m) || m.rules) continue;
+    out.push({ ...e, fromPage: true });
+  }
+  return out;
+}
 const runningOn = (url, tabId) => state.mods.filter((m) => { if (!isEnabled(m.id) || m.held || !runsInTab(m, tabId)) return false; const lm = limitToSites(m, onSites(), sens()); return !!lm && modAppliesTo(withOffSites(lm, offSitesFor(m, state.offSites, state.groupsOff)), url); });
 
 async function checkTab(tabId, settledGen = false) {
@@ -1870,19 +1921,21 @@ async function checkTab(tabId, settledGen = false) {
   const final = settledGen !== false && load.gen === settledGen;
   const style = Object.fromEntries(running.filter((m) => m.rules && Array.isArray(m.selectors) && m.selectors.length).map((m) => [m.id, m.selectors]));
   const got = [];
-  try { got.push(await rawPageCall(tabId, 'MAIN', healthOfPage, [load.since, style, false])); } catch { /* not readable now */ }
+  const mods = new Map(running.map((m) => [m.id, m]));
+  // (each world's entries for the mods that can have written them there: ownWord)
+  const own = (g, world) => (g ? { ...g, errors: ownWord(g.errors, world, mods), logs: ownWord(g.logs, world, mods) } : g);
+  try { got.push(own(await rawPageCall(tabId, 'MAIN', healthOfPage, [load.since, style, false]), 'page')); } catch { /* not readable now */ }
   if (state.canSandbox === true && running.some(inSandboxWorld) && typeof chrome.userScripts?.execute === 'function') {
     try {
       const out = firstInjectionResult(await chrome.userScripts.execute({
         target: { tabId }, world: 'USER_SCRIPT', worldId: SANDBOX_WORLD, injectImmediately: true,
         js: [{ code: `JSON.stringify((${healthOfPage.toString()})(${Number(load.since) || 0}, {}, true))` }],
       }));
-      got.push(typeof out === 'string' ? JSON.parse(out) : null);
+      got.push(own(typeof out === 'string' ? JSON.parse(out) : null, 'box'));
     } catch { /* the sandbox isn't there */ }
   }
   const errors = got.flatMap((g) => g?.errors || []);
   const logs = got.flatMap((g) => g?.logs || []);
-  const mods = new Map(running.map((m) => [m.id, m]));
   const fresh = recordErrors(state.health, mods, errors);
   for (const m of running) keepLogs(state.health, m, logs.filter((l) => l.mod === m.id).slice(-10));
   load.since = Math.max(load.since, ...errors.map((e) => e.time || 0), ...logs.map((e) => e.time || 0));
@@ -1958,9 +2011,11 @@ async function announceBreak(f, tab) {
     return;
   }
   if (state.onBreak === 'flag') return;
-  if (state.onBreak === 'auto' && !state.robotless && !e.fixed?.[f.fp]) { // (robotless: no agent to ask, so the card)
+  // (no run by itself from an error read in the page's world, which the page can write: the card asks, and Fix it
+  // is the user's click. Nor more than a few an hour for one mod: modhealth.js takeAutoFix.)
+  if (state.onBreak === 'auto' && !state.robotless && !e.fixed?.[f.fp] && !f.fromPage) { // (robotless: no agent to ask, so the card)
     const level = agentLevelOf(tab.url || '');
-    if (level === 'run' || level === 'ask') {
+    if ((level === 'run' || level === 'ask') && takeAutoFix(state.health, mod)) {
       e.fixed[f.fp] = true;
       try {
         await updateChat(site, (chat) => { chat.messages.push({ role: 'mod', text: `${name} ${f.quiet ? 'may be broken' : 'has a new error'} on ${site}: TRIF asked your agent to fix it (Settings: When a mod breaks, Fix it automatically).`, time: Date.now() }); });
@@ -2073,6 +2128,7 @@ async function setAgentSite(site, level) {
   if (level === null || level === 'ask' || level === 'default') delete next[s]; else next[s] = level;
   state.agentSites = normalizeAgentSites(next);
   await save({ agentSites: state.agentSites });
+  reportSiteSettings();
   notifyPanels();
   return { agentSites: state.agentSites };
 }
@@ -2101,6 +2157,12 @@ async function runtimeList(args, key) {
   }, [key], args);
   // (and the sandboxed mods', kept in TRIF's world: sandbox.js)
   const sbx = await sandboxList(tab, key);
+  // (a run reads what the panel does: an entry the page's world has for a mod that keeps its own in TRIF's world,
+  // or for a style mod, is the page's writing, and left out: ownWord)
+  if (list && (key === 'errors' || key === 'logs')) {
+    const byId = new Map(state.mods.map((m) => [m.id, m]));
+    for (let i = list.length - 1; i >= 0; i--) { const m = list[i] && byId.get(String(list[i].mod || '')); if (m && list[i].kind !== 'clickjack' && (inBox(m) || m.rules)) list.splice(i, 1); }
+  }
   if (list && sbx.length) return [...list, ...sbx].sort((a, b) => (a.time || 0) - (b.time || 0));
   if (list) return list;
   if (sbx.length) return sbx;
@@ -2151,14 +2213,27 @@ async function boxedRun(tab, args, timeout) {
   const runId = crypto.randomUUID();
   const grant = { powers: BOX_RUN_POWERS, args: {} };
   let timedOut = false;
+  // The check again, in the same code as the run: the one above and the run are two
+  // injections, and a box run takes no lock, so the tab can be elsewhere by now. What the browser hands the
+  // sandbox world looks at the document it lands in first, and runs nothing where the run may not be (as a
+  // page-world run does: lib.js buildRunCode). No mark from here: that's the isolated world's, above.
+  const REFUSED = 'trif-box-refused:';
+  const here = `(${pageGuard.toString()})(${JSON.stringify(args.scope || null)}, ${JSON.stringify(onSites())}, null, ${JSON.stringify(apartFrom(args.scope || null))})`;
+  const start = `(() => { const why = ${here}; if (why) return ${JSON.stringify(REFUSED)} + why; const s = globalThis.__trifSandbox; if (!s || typeof s.evaluate !== "function") return ${JSON.stringify(REFUSED)} + "the tab went to another page before the code could run: run it again"; return s.evaluate(${JSON.stringify(runId)}, ${JSON.stringify(String(args.code))}, ${args.expression ? 'true' : 'false'}, ${JSON.stringify(grant)}); })()`;
   const work = (async () => {
-    let out = await inBox([{ code: `globalThis.__trifSandbox.evaluate(${JSON.stringify(runId)}, ${JSON.stringify(String(args.code))}, ${args.expression ? 'true' : 'false'}, ${JSON.stringify(grant)})` }]);
+    let out = await inBox([{ code: start }]);
     // (in case execute didn't wait for the promise: ask for the answer until it's there)
     while (out === null && !timedOut) { await sleep(100); out = await inBox([{ code: `globalThis.__trifSandbox.result(${JSON.stringify(runId)})` }]); }
     return out;
   })();
   let out;
-  try { out = await withTimeout(work, timeout, `timed out after ${timeout}ms`); } finally { timedOut = true; }
+  try { out = await withTimeout(work, timeout, `timed out after ${timeout}ms`); } catch (e) {
+    // (no answer in time: the sandbox is told, so the run's reads end now and not with a promise that may never
+    // settle: sandbox.js `end`. Not waited for: a page that's stuck would keep this error from the agent.)
+    inBox([{ code: `(() => { const s = globalThis.__trifSandbox; return !!(s && typeof s.end === "function" && s.end(${JSON.stringify(runId)})); })()` }]).catch(() => {});
+    throw e;
+  } finally { timedOut = true; }
+  if (typeof out === 'string' && out.startsWith(REFUSED)) throw new Error(out.slice(REFUSED.length)); // (nothing ran)
   const same = await rawPageCall(tab.id, 'ISOLATED', (t) => window.__trifPageGuard === t, [token]).catch(() => false);
   if (!same) throw new Error('the tab went to another page while the code ran, so what it returned is thrown away: run it again');
   if (out === null) throw new Error('the code gave no answer');
@@ -3273,10 +3348,12 @@ async function inViewFor(tabId, chatSite) {
     const url = tab ? tab.url || '' : '';
     const host = hostOf(url);
     const site = siteOfHost(phoneBase(chatSite));
-    if (!host || !hostInScope(host, site) || !siteOnFor(url, onSites(), sens())) return null;
+    if (!host || !inSite(host, site) || !siteOnFor(url, onSites(), sens())) return null;
     const level = agentLevel(host, agentSettings()).level;
-    // (a sensitive site is never pictured, whatever "Agent on this site" says)
-    const sensitive = !!sensitiveHit(host, state.sensitiveSites, state.sensitivePending.map((p) => p.host));
+    // (a sensitive site is never pictured, whatever "Agent on this site" says; one the upgrade's question is
+    // still waiting on is as sensitive as it will be once answered: not sensitiveHit's `pending`, which is
+    // about whose mods run there)
+    const sensitive = !!sensitiveHit(host, state.sensitiveSites);
     const phone = phones.isPhone(tabId) ? { device: PHONE.name, width: Number.isFinite(phones.get(tabId)?.width) ? phones.get(tabId).width : PHONE.viewport.width } : null;
     const scope = isPhoneSite(chatSite) ? PHONE_PREFIX + site : site;
     return await captureInView({
@@ -3289,7 +3366,7 @@ async function inViewFor(tabId, chatSite) {
             browser: BROWSER, family: FAMILY, allUrls: state.access.allUrls, pageCall: (id, func, a = []) => pageCall(id, 'ISOLATED', func, a),
             // (no waitForGrant: at Send nothing waits for the click; the record of grants learns from it: capturegrant.js)
             grants: captureGrants,
-            checkShown: (u) => { if (!hostInScope(hostOf(u), site)) throw new Error('another site was showing in that window'); },
+            checkShown: (u) => { if (!inSite(hostOf(u), site)) throw new Error('another site was showing in that window'); },
           })).dataUrl;
         } catch (e) {
           const m = errMsg(e);
@@ -3411,7 +3488,7 @@ async function sendQueue(chatSite, { ids = null } = {}) {
   if (Number.isInteger(o.tabId)) {
     const tab = await chrome.tabs.get(o.tabId).catch(() => null);
     const now = tab ? tab.url || tab.pendingUrl || '' : '';
-    if (now && hostInScope(hostOf(now), siteOfHost(phoneBase(chatSite)))) url = now;
+    if (now && inSite(hostOf(now), siteOfHost(phoneBase(chatSite)))) url = now;
   }
   const sessionId = chat.sessionId && (!chat.agent || !o.agent || chat.agent === o.agent) ? chat.sessionId : undefined;
   try {

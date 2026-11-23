@@ -10,7 +10,7 @@ const { envVar } = require('./env');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const agents = require('./agents');
-const { scopeFor, scopeOf, runScope, cleanSplits, isPhoneSite } = require('./scope');
+const { scopeFor, scopeOf, runScope, cleanSplits, isPhoneSite, phoneBase } = require('./scope');
 const { readInstructions, instructionsContext } = require('./instructions');
 const { markRunActive, markRunEnded } = require('./origins');
 const { listModFiles, ALL_SITES: ALL_SITES_DIR } = require('./mods');
@@ -370,13 +370,18 @@ function skillSecrets(skills, deniedTarget = () => false) {
 // Folders of the home folder that macOS asks the user about before a program may list them (privacy
 // protections): never looked into here.
 const PROTECTED = new Set(['desktop', 'documents', 'downloads', 'library', 'movies', 'music', 'pictures', 'public']);
+// ~/Library itself may be listed: macOS guards folders inside it (Mail, Messages, Safari), not its own listing,
+// and the walk only ever goes into what leads to something the run reads. So when node (pnpm, fnm) or a checkout
+// is under it, it's walked like any folder on the way, and the rest of it denied.
+const NEVER_LISTED = new Set([...PROTECTED].filter((n) => n !== 'library'));
 
 /**
  * What in the home folder to deny so that only `readable` (and the way to it) can be read: each item in
  * the home folder, except those `readable` paths are in or lead through; inside folders that lead through
  * (~/.claude for ~/.claude/skills, ~/src for a TRIF checkout's ~/src/trif/helper), every other item, and so
- * on down. (Not inside ~/Documents and the other PROTECTED folders: listing them can make macOS ask the
- * user.) By where each item leads, too. Compared as the volume does (case, on macOS).
+ * on down. (Not inside ~/Documents and the other NEVER_LISTED folders: listing them can make macOS ask the
+ * user; one of those that leads to something readable is left as it is, neither walked nor denied.) By where
+ * each item leads, too. Compared as the volume does (case, on macOS).
  */
 function deniedInHome(home, readable) {
   const real = realOrResolved;
@@ -395,7 +400,7 @@ function deniedInHome(home, readable) {
       const p = path.join(dir, n);
       const rp = real(p);
       if (covered(p) || covered(rp)) continue;
-      if (onTheWay(p) || onTheWay(rp)) { if (!(depth === 0 && PROTECTED.has(n.toLowerCase()))) walk(p, depth + 1); continue; }
+      if (onTheWay(p) || onTheWay(rp)) { if (!(depth === 0 && NEVER_LISTED.has(n.toLowerCase()))) walk(p, depth + 1); continue; }
       out.push(p);
     }
   };
@@ -509,7 +514,11 @@ function runLimits(ws, { scope, splits = [], box, screenshotsReal, modsReal, sta
   const deniedTarget = (t) => under(t, [privateDir]) || (within(t, home, { ci }) && (!under(t, readable) || under(t, inHome)));
   const { secrets, links } = skillSecrets(skills, deniedTarget);
   const skillDenied = secrets.map((x) => x.path);
-  const denied = [...inHome, ...deniedOutsideHome(home, readable), privateDir, ...skillDenied];
+  // The folder of every run's box, by name too (boxRoot: other runs' mailboxes and working copies, and the
+  // key proxy's token in <id>.agent): with node or TRIF's code under ~/Library, that folder leads to something
+  // the run reads and isn't denied whole (deniedInHome), and Codex reads what isn't denied. This run's own box
+  // and copy are allowed inside it, as they are inside the home folder: the more specific path wins.
+  const denied = [...inHome, ...deniedOutsideHome(home, readable), privateDir, real(boxRoot()), ...skillDenied];
   // The same read-only folders relative to the workspace, as modSnapshot names files: a change under them
   // can't be the run's doing (held.js). Only once the agent's adapter has protected each one: its
   // command() returns `locked`, the ones it did (runs.js uses that, not this).
@@ -540,12 +549,13 @@ function runLimits(ws, { scope, splits = [], box, screenshotsReal, modsReal, sta
 }
 
 // The workspace's state files that name mods of every site (held.js, sitecombos.js, origins.js, share.js).
-const NAMING_STATE = ['held.json', 'allowed.json', 'seen.json', 'switches.json', 'switched-on.json', 'origins.json', 'imported.json', 'active-runs'];
+// (edits.json, synced.json, synced-allowed.json: held.js's marks, by mod id, with a phone's name)
+const NAMING_STATE = ['held.json', 'allowed.json', 'seen.json', 'switches.json', 'switched-on.json', 'origins.json', 'imported.json', 'active-runs', 'edits.json', 'synced.json', 'synced-allowed.json'];
 
 /**
  * What a run with a copy (stage) mustn't read in the workspace: the mods folder, when the
  * run hides another site's mods (stage.hiddenNames: such folders were there when it started), and the
- * history/ and trash/ folders of the sites it hides (stage.hidden), and then TRIF's state files that name
+ * history/, trash/ and .ran/ folders of the sites it hides (stage.hidden), and then TRIF's state files that name
  * every site's mods (NAMING_STATE). (None of it for a run that hides nothing: runs have read the workspace
  * whole, and nothing in it is kept from them.)
  */
@@ -553,7 +563,8 @@ function hiddenPaths(ws, modsReal, stage) {
   if (!stage || typeof stage.hidden !== 'function') return [];
   const out = [];
   if (stage.hiddenNames && stage.hiddenNames.size) out.push(modsReal, ...[...stage.hiddenNames].map((n) => path.join(modsReal, n)));
-  for (const dir of [path.join(ws.home, 'history'), path.join(ws.home, 'trash')]) {
+  // (.ran/<site>/: the whole text of each of the site's mods as TRIF last let it run, held.js saveRan)
+  for (const dir of [path.join(ws.home, 'history'), path.join(ws.home, 'trash'), path.join(ws.home, '.ran')]) {
     let names = [];
     try { names = fs.readdirSync(dir); } catch { continue; }
     for (const n of names) if (stage.hidden(n)) out.push(path.join(dir, n));
@@ -650,6 +661,11 @@ class Runs {
     if (!prompt.trim()) throw new Error('missing prompt');
     const site = normalizeSite(args.site, args.url);
     if (!site) throw new Error('missing site (pass the page URL)');
+    // (a sensitive host under a registrable domain is its own site: the extension says so, scope.js runScope)
+    const scope = runScope(site, args.scope);
+    // (a site that comes to no scope, ".": an empty scope is how trash.js and the extension know the user's
+    // own terminal, which may touch every site)
+    if (!phoneBase(scope)) throw new Error(`${JSON.stringify(site.slice(0, 80))} isn't a site (pass the page URL)`);
     if (this.bySite.has(site)) throw new Error(`already working on ${site}`);
     const ws = withPrivatePaths(this.getWorkspace());
     // Runs may read the whole workspace, so nothing private may be in it: an older helper still running
@@ -667,8 +683,7 @@ class Runs {
     const run = {
       id: newRunId(),
       site,
-      // (a sensitive host under a registrable domain is its own site: the extension says so, scope.js runScope)
-      scope: runScope(site, args.scope),
+      scope,
       splits: cleanSplits(args.splits),
       // (which other sites' mods it may read: the user's choices and the sensitive list, visibility.js)
       // (one that comes without it, from the user's terminal or a phone: as the browsers last said, sitecombos.js)
@@ -1032,7 +1047,9 @@ class Runs {
         const file = path.join(run.box, name);
         let line;
         try {
-          const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+          // (O_NONBLOCK: a FIFO named like a request opens at once, and isn't a file; without it the open would
+          // wait for a writer, with the helper's one thread)
+          const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK || 0));
           try {
             const st = fs.fstatSync(fd);
             if (!st.isFile() || st.size > MAX_BOX_REQUEST) throw new Error('not a request');

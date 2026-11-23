@@ -18,10 +18,17 @@
 //   once, all optional; a path's slots are whole segments, all needed. TRIF builds the address it fetches again
 //   from the header and those values, so nothing else the mod wrote (encodings, empty pairs, case) rides along.
 //   What's left is which of these it loads, and when: the server sees that (the hold says so, and a read power
-//   beside it warns: docs/POWER-COMBINATIONS.md).
-// - Caps: up to 2 MB a response, 15 s a request, 3 at once and 30 a minute per mod in a tab; text or JSON only.
-// - Redirects: followed only within the same origin (scheme, host and port); one to anywhere else is refused, and
-//   its answer never reaches the mod.
+//   beside it warns: docs/POWER-COMBINATIONS.md). And that is bounded for the address as a whole, not only slot
+//   by slot: an address has at most
+//   LOAD_CHOICES_MAX forms, its ranges and lists multiplied, a parameter that may be left out counting one more.
+//   So one request tells the server ten bits of the mod's choosing at most (thirteen with ten addresses).
+// - One kind of place: a header's addresses are all on this computer or the network it's on (localhost, 10.x,
+//   192.168.x, *.local …) or all out on the internet, never both, so a mod that reads a local service has no
+//   remote server to choose addresses for.
+// - Caps: up to 2 MB a response, 15 s a request, 3 at once and 30 a minute per mod in a tab (across the documents
+//   and frames it loads there: a reload doesn't start the minute again); text or JSON only.
+// - Redirects: none. The browser is told not to follow one (`redirect: 'manual'`), so the listed server can't
+//   point TRIF's request at another host (the local network included); the mod gets an error.
 //
 // Everything here is plain functions on plain data: background.js imports it, and so do the tests.
 
@@ -36,6 +43,7 @@ export const LOAD_PARAMS_MAX = 12;
 export const LOAD_RANGE_MAX = 1000; // (a range's span: {0-1000} at most)
 export const LOAD_NUMBER_MAX = 1000000;
 export const LOAD_VALUE_MAX = 500; // (characters in a value the server sent back that an address may carry)
+export const LOAD_CHOICES_MAX = 1024; // (the forms one address can take, 2^10: what a request can say beyond "this address")
 
 const SLOT_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,40}$/;
 const WORD = /^[A-Za-z0-9_.-]{1,40}$/;
@@ -45,6 +53,20 @@ const QUERY_LITERAL = /^[A-Za-z0-9_.~!$'()*:@-]{0,200}$/;
 const PARAM_NAME = /^[A-Za-z0-9_.-]{1,60}$/;
 // (http only for this computer, and for *.test, which never resolves on the internet)
 export const localHost = (h) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h.endsWith('.localhost') || h.endsWith('.test');
+/**
+ * Whether a host is this computer or the network it's on, as far as its name says: localHost's, the private and
+ * link-local IPv4 ranges, and the names home and office networks use. (A public name that resolves to a private
+ * address isn't told here: nothing in a name says so.)
+ */
+export function localPlace(host) {
+  let h = String(host || '').toLowerCase();
+  try { h = new URL(`http://${h}/`).hostname; } catch { /* as written */ } // (127.1, 0x7f.0.0.1: the address it is)
+  if (localHost(h) || /\.(local|lan|internal|localdomain|home\.arpa)$/.test(h)) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(h);
+  if (!m) return false;
+  const a = Number(m[1]), b = Number(m[2]);
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
 
 export class LoadError extends Error {}
 
@@ -70,6 +92,19 @@ function slotOf(t, where) {
   if (/[{}[\]|]/.test(t)) throw new LoadError(`load: "${t}" in ${where}: a value is the header's own text, [one|other], {1-50} or {a_key}, whole`);
   return null;
 }
+
+/**
+ * How many forms an address can take: its ranges and lists multiplied; a value the server sent back is one (it's
+ * the server's, not the mod's); a parameter may be left out, which is one form more for each.
+ */
+export function loadChoices(p) {
+  const size = (s) => (s.kind === 'range' ? s.max - s.min + 1 : s.kind === 'choice' ? s.values.length : 1);
+  let n = 1;
+  for (const s of p.segments) n *= size(s);
+  for (const s of p.params) n *= size(s) + 1;
+  return n;
+}
+const many = (n) => (n > 1e6 ? 'over a million' : String(n));
 
 /**
  * One address as a header writes it, checked: {text, protocol, hostname, port, origin, segments: [{lit} | slot],
@@ -113,7 +148,10 @@ export function parseLoadAddress(text) {
     if (params.length > LOAD_PARAMS_MAX) throw new LoadError(`load: ${t} names more than ${LOAD_PARAMS_MAX} parameters`);
   }
   const origin = `${protocol}//${hostname}${port ? `:${port}` : ''}`;
-  return { text: t, protocol, hostname, port, origin, segments, params };
+  const out = { text: t, protocol, hostname, port, origin, segments, params };
+  const n = loadChoices(out);
+  if (n > LOAD_CHOICES_MAX) throw new LoadError(`load: ${t.length > 120 ? `${t.slice(0, 117)}…` : t} can be written ${many(n)} ways, and an address may have at most ${LOAD_CHOICES_MAX} (its ranges and lists multiplied, and each parameter may be left out: which one the mod picks could carry what it read). Narrow a range, or list fewer`);
+  return out;
 }
 
 /** The header's addresses, checked (at most LOAD_ADDRESSES_MAX, none twice). Throws a LoadError. */
@@ -122,7 +160,10 @@ export function parseLoadAddresses(list) {
   if (!all.length) throw new LoadError('the load power needs the addresses it loads: @powers load https://example.com/api/feed');
   if (all.length > LOAD_ADDRESSES_MAX) throw new LoadError(`load: at most ${LOAD_ADDRESSES_MAX} addresses`);
   if (new Set(all).size !== all.length) throw new LoadError('load: an address is listed twice');
-  return all.map(parseLoadAddress);
+  const parsed = all.map(parseLoadAddress);
+  const local = parsed.find((p) => localPlace(p.hostname)), remote = parsed.find((p) => !localPlace(p.hostname));
+  if (local && remote) throw new LoadError(`load: ${local.hostname} is on this computer or your own network and ${remote.hostname} isn't: one mod loads from one kind of place or the other, not both`);
+  return parsed;
 }
 
 /** The browser permissions a mod's addresses need: one per host, `https://host/*` (match patterns have no port). */
@@ -263,19 +304,22 @@ export function loadOptions(o) {
 }
 
 /**
- * The request TRIF makes, as fetch() takes it: GET, no body, only Accept, no cookies, no referrer, redirects
- * followed (and checked: readLoad). `signal` is the time cap's.
+ * The request TRIF makes, as fetch() takes it: GET, no body, only Accept, no cookies, no referrer, and no
+ * redirect followed (`manual`: the browser hands back the redirect itself, unread, and asks nobody else;
+ * readLoad refuses it). `signal` is the time cap's.
  */
 export function loadRequest(as, signal) {
-  return { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow', cache: 'no-store', mode: 'cors', headers: { Accept: as === 'text' ? 'text/plain, text/*;q=0.9, */*;q=0.1' : 'application/json, text/*;q=0.9' }, ...(signal ? { signal } : {}) };
+  return { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'manual', cache: 'no-store', mode: 'cors', headers: { Accept: as === 'text' ? 'text/plain, text/*;q=0.9, */*;q=0.1' : 'application/json, text/*;q=0.9' }, ...(signal ? { signal } : {}) };
 }
 
 /**
  * What a fetch's answer becomes for the mod: reads the body up to LOAD_MAX_BYTES (refusing past it), checks the
- * answer stayed on the origin, its type, and parses JSON. `res` is a fetch Response (or the like). Resolves
+ * answer is no redirect and stayed on the origin, its type, and parses JSON. `res` is a fetch Response (or the like). Resolves
  * {status, ok, type, data, text} or throws a LoadError.
  */
 export async function readLoad(res, { origin, as, host }) {
+  // (a redirect, not followed: a browser's `opaqueredirect`, or the 3xx itself where fetch hands that back)
+  if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) { try { await res.body?.cancel(); } catch { /* gone */ } throw new LoadError(`${host} answered with a redirect, and TRIF loads only the header's own addresses, as written`); }
   let final = '';
   try { final = new URL(res.url || '').origin; } catch { final = ''; }
   if (res.url && final !== origin) { try { await res.body?.cancel(); } catch { /* gone */ } throw new LoadError(`${host} sent it on to another site (${final || 'somewhere else'}), and TRIF only loads from the header's own addresses`); }

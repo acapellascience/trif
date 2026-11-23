@@ -46,7 +46,14 @@ const PROFILE = 'trif-run';
 // 0.166 and a stand-in profile). TRIF's own keys are never there (keyring); these case-insensitive globs
 // keep out the usual API key variables a profile may still export. (Not *TOKEN*: TRIF_RUN_TOKEN must get
 // through.)
-const EXCLUDED_VARS = ['*_API_KEY', '*_API_TOKEN', '*_ACCESS_TOKEN', '*_AUTH_TOKEN', '*_SECRET_KEY'];
+// And the other usual secrets of a shell profile: any name that ends in _KEY or has _SECRET or _PASSWORD in
+// it, a database's address (its password is in it), and tokens. Not *_TOKEN, for TRIF_RUN_TOKEN, and the
+// globs have no "but not": the common ones by name, and by their shape every longer one (three or more
+// parts before TOKEN, which TRIF's own never has). Nothing TRIF sets for a run matches
+// (tests/guards-helper.test.js).
+const EXCLUDED_VARS = ['*_API_KEY', '*_API_TOKEN', '*_ACCESS_TOKEN', '*_AUTH_TOKEN', '*_SECRET_KEY',
+  '*_KEY', '*_SECRET*', '*_PASSWORD*', 'DATABASE_URL',
+  'GITHUB_TOKEN', 'GH_TOKEN', 'GITLAB_TOKEN', 'NPM_TOKEN', 'HF_TOKEN', '*_SESSION_TOKEN', '*_BOT_TOKEN', '*_*_*_TOKEN'];
 const MIN_VERSION = [0, 138, 0]; // permission profiles
 // Features on by default in Codex 0.166 that act outside the sandbox: ChatGPT apps (connectors on the
 // user's account), plugins, browser and computer use, image generation, MCP installs for skills, hooks.

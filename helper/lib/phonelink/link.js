@@ -185,7 +185,13 @@ class Link extends EventEmitter {
         if (removed) {
           this.log(`phone link: removed the phone ${removed.id}`);
           // (its sync base goes with it: pairing again starts from none, PHONE-SYNC.md section 3)
-          try { deleteBase((this.getWorkspace ? this.getWorkspace() : P.workspace(this.home)).private, removed.id); } catch (e) { this.log(`phone sync: couldn't delete a removed phone's base (${e.code || e.message})`); }
+          const ws = this.getWorkspace ? this.getWorkspace() : P.workspace(this.home);
+          try { deleteBase(ws.private, removed.id); } catch (e) { this.log(`phone sync: couldn't delete a removed phone's base (${e.code || e.message})`); }
+          // (and what it said it allowed there, the hints behind a hold's "You allowed this on …": held.js
+          // synced-allowed.json; a hold that named it is worked out again)
+          try {
+            if (require('../held').recordSyncedAllowed(ws.home, removed, new Map()) && this.afterWrite) this.afterWrite();
+          } catch (e) { this.log(`phone sync: couldn't drop a removed phone's approvals (${e.code || e.message})`); }
         }
         if (this.server) await this.server.sync();
         return { removed, ...this.status() };

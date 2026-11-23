@@ -74,10 +74,11 @@ panel shows "It <fact>." and `trif status` "it <fact>".
   @powers search-box https://www.example.com/search?q={query}** · **search-box: "{value}" isn't an address** ·
   **search-box: "{value}" needs to be an http(s) address with {query} in it** · **search-box: {host} isn't
   this mod's site: a search box searches the site it's on** · **the {name} power takes nothing after its name**
-- A mod (trif errors): **a filter may only remove or reorder, and {why}: TRIF kept what the site sent**, where
-  {why} is **the text "{text}" isn't in what the site sent** / **the text "{text}" more times than what the
-  site sent** / **the value {value} isn't in what the site sent** / **the key "{key}" isn't in what the site
-  sent** / **it was too deep to check**; **a filter returns the data itself, not a promise: TRIF kept what the
+- A mod (trif errors; agent-facing, though the mod's error badge shows it: 11-23, a
+  draft for Tim there): **a filter may only take things out, reorder a list's items or move whole items intact,
+  and {why}: TRIF kept what the site sent**, where {why} is **{value} at {place} isn't what the site sent there**
+  / **the field "{name}" at {place} isn't in what the site sent there** / **{value} at {place}[{n}] isn't one
+  of the site's items there, nor a whole item it sent elsewhere** / **it was too deep to check**; **a filter returns the data itself, not a promise: TRIF kept what the
   site sent**; **a filter returns plain data: TRIF kept what the site sent**
 - A mod (thrown): **filterResponse takes a function** · **the page's data needs the page-data power
   (// @powers page-data)** · **a path is names with dots between them (props.post.text)** · **the search-box

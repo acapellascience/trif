@@ -222,7 +222,8 @@ memory is the footprint of all the browser's processes; Firefox's baseline is ab
 | `{type:"hello", version, userScripts: bool, chrome: "<version>", browser, family, browserVersion, installId, features:[…]}` | Sent on connect. `userScripts` is false when the "Allow User Scripts" switch is off. `browser`: the browser's name (since 0.3.1 its own: Brave, Edge, Opera, Vivaldi, Arc, Chromium, Chrome; Firefox or a fork's name; Safari: `lib.js` `detectBrowser`; before, every Chromium browser said Chrome); `family`: `chromium`, `firefox` or `safari`, what the code goes by (missing before 0.3.1: the name tells); `browserVersion`: the browser's own version where it has one (Opera's, not Chromium's; `chrome` stays the engine's), else null. `features`: what this extension can do beyond 0.2.4's protocol, so the helper doesn't have to go by the version: `modsParts` (takes `modsPart`), `modsSame` (takes mods it has without their code), `boxRun` (`run` takes `world: "box"`). No `features` means 0.2.4 or older. |
 | `{type:"modsResend", reason}` | A set in parts didn't arrive whole, or a mod sent as `same` wasn't there (`reason` says how). The helper logs it and sends the set again, every mod whole, once per set; if that fails too, the next change or reconnect sends it again (whole). |
 | `{type:"response", id, ok:true, result}` / `{type:"response", id, ok:false, error:"message"}` | Answer to a request. |
-| `{type:"modsApplied", registered:[ids], errors:[{id, error}], splits:[hosts], visibility}` | After applying a `mods` message. `splits`: the sensitive sites of their own it knows of (mail.google.com), each a site apart in a site's boxed mods together (helper/lib/sitecombos.js). `visibility`: which sites' mods chats on other sites may not read (see "Sensitive sites"; helper/lib/visibility.js). |
+| `{type:"modsApplied", registered:[ids], errors:[{id, error}], splits:[hosts], visibility, agentSites}` | After applying a `mods` message. `splits`: the sensitive sites of their own it knows of (mail.google.com), each a site apart in a site's boxed mods together (helper/lib/sitecombos.js). `visibility`: which sites' mods chats on other sites may not read (see "Sensitive sites"; helper/lib/visibility.js). `agentSites`: the user's "Agent on this site" choices, `{site: "off"\|"look"\|"run"}`, kept per browser for a run a paired phone starts (PHONE-LINK.md 6, step 2a). |
+| `{type:"siteSettings", visibility, agentSites}` | When "Agent on this site", the sensitive list or a site's "chats on other sites can read" changes: the same two fields, at once, so the helper doesn't wait for the next `modsApplied`. |
 | `{type:"log", level, message}` | Extension-side diagnostics; the helper writes them to `helper.log` (private folder). |
 
 ## Safari
@@ -823,7 +824,8 @@ on the main branch; both are read from raw.githubusercontent.com for the repo in
   `checkForUpdates: false`; config.json `modsFeed` overrides where. A check that fails (not fetched, not
   signed, not a mods feed, too old, or a file that isn't the signed one) changes nothing and keeps its
   reason in `<home>/.mods-feed/state.json`: the Summary's `modsFeed.problem` (Settings shows it under the
-  update status) and `trif doctor` (a warning). None published (HTTP 404) isn't a problem.
+  update status) and `trif doctor` (a warning). None published (HTTP 404) isn't a problem, until a
+  feed has verified on this install: from then a 404 is a failed check too, and what was kept stays.
   Written by `node scripts/release.js mods-feed`, empty at each release, signed again by `refresh-feed`.
 - `updates/firefox.json` for Firefox: its update manifest (`addons[id].updates[{version, update_link,
   update_hash}]`). The Firefox build's `browser_specific_settings.gecko.update_url` points at it, so
@@ -843,8 +845,10 @@ later step failed: a manifest, the Safari bridge), the update counts as installe
 running from `<home>/app` update themselves; a git checkout says to use git. config.json
 `checkForUpdates: false` stops the checks.
 
-`Summary = {current, latest, available, notes, published, checkedAt, error, auto, checks, source,
-canInstall, why, lastInstalled, installing, modsFeed}`; `modsFeed` (0.3.1) is `{checkedAt, problem}` for the
+`Summary = {current, latest, available, notes, published, checkedAt, error, noFeedSince, auto, checks, source,
+canInstall, why, lastInstalled, installing, modsFeed}`; `noFeedSince` is when a feed
+last verified (ms), once the last check failed and that is more than eight weeks ago, else null: Settings then
+says "No update feed seen since {date}, so TRIF can't tell if there's an update."; `modsFeed` (0.3.1) is `{checkedAt, problem}` for the
 mods feed's last check (`problem` a sentence, or null), or null when it isn't checked. The helper sends the
 Summary again once the mods feed's check is done.
 
@@ -1257,8 +1261,8 @@ New helper → extension message: `{type: "agentEvent", runId, event}` where `ev
 
 Agent runs read web pages, and a page can carry instructions aimed at the agent. So each run is limited
 to one site, its **scope**: the registrable domain of the run's site (`en.wikipedia.org` →
-`wikipedia.org`; `bbc.co.uk`, `user.github.io` and a few other suffixes are handled; no full Public
-Suffix List). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the checks.
+`wikipedia.org`; `bbc.co.uk` and `user.github.io` by the Public Suffix List, which TRIF ships:
+SECURITY.md "What a site is"). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the checks.
 
 - **Mailbox.** A run reaches the helper only through its mailbox: a folder made for it alone,
   `~/Library/Caches/TRIF/boxes/<runId>/` (`~/.cache/trif/boxes/` on Linux; `runs.js` boxRoot),
@@ -1365,7 +1369,9 @@ Suffix List). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the 
     itself, which node and `mkdir -p` must be able to look at; inside folders on the way to something
     readable, such as `~/.codex` for its skills or `~/src` for a checkout's `~/src/trif/helper`, every
     other item: Codex's login stays unreadable; but not inside `~/Documents`, `~/Desktop`,
-    `~/Downloads`, `~/Library` and the other folders macOS asks the user about before they're listed);
+    `~/Downloads` and the other folders macOS asks the user about before they're listed: one of those that
+    leads to something readable is neither walked nor denied. `~/Library` is walked like any other (macOS guards folders inside it, not its own listing, so with node under
+    `~/Library/pnpm` the rest of `~/Library` is denied, browser profiles included);
     and never the private folder, denied by name wherever it is, with the run's own screenshots folder
     (`<private>/screenshots/<scope>/`) reopened inside it, as its mailbox is inside the denied
     `~/Library`. Real paths compared as the volume does (case on APFS). Codex offers the

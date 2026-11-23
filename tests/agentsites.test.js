@@ -16,7 +16,7 @@ test('a site\'s level: the user\'s choice for it first, then the sensitive list 
   assert.equal(A.agentLevel('maps.google.com', { sites: { 'google.com': 'run' } }).level, 'run');
   // (patterns: a label with "bank" in it, the .bank domain; a host and its subdomains)
   for (const h of ['online.bankofamerica.com', 'mybank.ca', 'secure.example.bank', 'www.paypal.com', 'vault.bitwarden.com', 'claude.ai', 'web.whatsapp.com', 'discord.com']) assert.equal(A.agentLevel(h, {}).level, 'off', h);
-  for (const h of ['x.com', 'google.com', 'github.com', 'whatsapp.com', 'example.com']) assert.equal(A.agentLevel(h, {}).level, 'ask', h);
+  for (const h of ['x.com', 'google.com', 'gitlab.com', 'whatsapp.com', 'example.com']) assert.equal(A.agentLevel(h, {}).level, 'ask', h);
   // (the user's own list replaces TRIF's)
   assert.equal(A.agentLevel('mail.google.com', { sensitive: [{ pattern: 'x.com', why: 'mine' }] }).level, 'ask');
   assert.equal(A.agentLevel('x.com', { sensitive: [{ pattern: 'x.com', why: 'mine' }] }).why, 'mine');

@@ -88,8 +88,8 @@ power waits). None of them sends anything the mod makes up. Examples: `sound` (W
 addresses, no mic), `read-drafts` (field text, never password/card/OTP fields), `write-drafts` (text into
 fields, refusing any text that would add an address that isn't already there), `click` (only selectors
 listed in the header, never submit/reset or cross-origin links), `go-to` (only paths listed in the header),
-`site-data` (filter the site's own responses: remove or reorder only, every output value must occur in the
-input), `load` (GET only, no cookies, from the header's addresses, fetched by TRIF's background outside the
+`site-data` (filter the site's own responses: take out, reorder and move whole items only, each kept value
+where the site put it: extension/sitedata.js), `load` (GET only, no cookies, from the header's addresses, fetched by TRIF's background outside the
 page; query values only the header's, small numbers, or what that server sent back: extension/loadpower.js). The full list, each argued against the rule: docs/SAFE-MODS.md "Powers"; the user-facing sentences:
 docs/WIDEN-STRINGS.md, docs/POWERS-STRINGS.md.
 

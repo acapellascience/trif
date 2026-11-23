@@ -86,7 +86,7 @@ If one side deleted a mod while the other edited it, the edit wins and the mod c
 ## What doesn't sync (yet)
 
 - **Desktop mods** stay on the computer. Only phone mods sync.
-- **On/off switches** are per device. Turning a mod off on the phone doesn't turn it off on the Mac.
+- **On/off switches** sync: turn a mod off on the phone and it's off on the Mac too, and the other way round. The one exception is safe mode. A mod it switched off stays off only on that device.
 
 ---
 

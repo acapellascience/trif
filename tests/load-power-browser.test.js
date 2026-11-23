@@ -152,7 +152,7 @@ page.body.append(pre);
       'another site': /isn't one of the addresses this mod's header lists/,
       'a fragment': /has a #/,
       'a word not in the list': /isn't one of the header's words \(20, 50\)/,
-      'a redirect to another site': /feed\.test sent it on to another site \(http:\/\/example\.com:\d+\)/,
+      'a redirect to another site': /feed\.test answered with a redirect/,
       'a site the browser gave no access': /TRIF doesn't have your browser's access to nope\.test yet/,
       'a POST': /trif\.load takes only \{ as \}/, headers: /trif\.load takes only \{ as \}/, 'a body': /trif\.load takes only \{ as \}/,
     };
@@ -164,6 +164,9 @@ page.body.append(pre);
     await sleep(500);
     const api = seen.filter((r) => r.url.startsWith('/api/') || r.url.startsWith('/admin')); // (not the cookie tab's own, nor its favicon)
     assert.ok(seen.some((r) => r.url === '/setcookie'), 'the cookie was set');
+    // (the redirect was asked for and never followed)
+    assert.ok(api.some((r) => r.url === '/api/redirect'), 'the redirect was asked for');
+    assert.ok(!pageHits.some((u) => u.startsWith('/stolen')), `the redirect was followed: ${pageHits.join(', ')}`);
     assert.ok(api.some((r) => r.url === '/api/feed?limit=20') && api.some((r) => r.url === '/api/feed?cursor=c-2&limit=20'), JSON.stringify(api));
     for (const r of api) {
       assert.equal(r.method, 'GET', r.url);

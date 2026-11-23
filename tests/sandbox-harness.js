@@ -56,7 +56,8 @@ async function sandboxPage({ url = 'https://x.com/home', body = [] } = {}) {
   Object.assign(G, {
     document: doc, location: { href: url, origin: u.origin, hostname: u.hostname, assign() {}, reload() {} }, sessionStorage: storage(), localStorage: storage(),
     performance: { now: () => Date.now() }, CustomEvent: FakeEvent, Event: FakeEvent, PopStateEvent: FakeEvent,
-    MutationObserver: class { observe() {} disconnect() {} }, setTimeout, clearTimeout, setInterval, clearInterval,
+    // (it watches nothing; a test can hand one its records: MutationObserver.made, each with its callback and options)
+    MutationObserver: class MO { constructor(cb) { this.cb = cb; (MO.made = MO.made || []).push(this); } observe(target, opts) { this.opts = opts; } disconnect() {} }, setTimeout, clearTimeout, setInterval, clearInterval,
     requestAnimationFrame: (f) => setTimeout(() => f(Date.now()), 0), cancelAnimationFrame: clearTimeout, console, Math, Date, URL, URLSearchParams, TextEncoder, TextDecoder,
     atob, btoa, Int8Array, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, ArrayBuffer, DataView, Promise, Map, Set, WeakMap, WeakSet, Object, Array, JSON, Error, TypeError, RegExp, String, Number, Boolean, Symbol, Reflect, Proxy,
     Element: FakeElement, Node: FakeElement, DataTransfer: class { constructor() { this.items = { add() {} }; } },

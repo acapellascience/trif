@@ -49,7 +49,7 @@ function key32(text) {
  * them: an emoji stays whole). A longer one is cut at the last space in its second half, else mid-word, then "…".
  */
 function cleanName(name, fallback) {
-  const s = String(typeof name === 'string' ? name : '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+  const s = String(typeof name === 'string' ? name : '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim(); // (and no hidden direction marks or zero-width spaces: the name is shown on holds and in Settings; the joiners emoji are made with stay)
   const chars = characters(s);
   if (chars.length <= NAME_MAX) return s || fallback;
   let keep = chars.slice(0, NAME_MAX - 1);
@@ -316,7 +316,10 @@ class Store extends EventEmitter {
     const digest = (v) => crypto.createHash('sha256').update(v).digest();
     const given = typeof secret === 'string' ? secret : '';
     if (!crypto.timingSafeEqual(digest(Buffer.from(given, 'utf8')), digest(Buffer.from(b64(this.window.secret), 'utf8')))) {
-      if (++this.window.tries >= MAX_TRIES) this.pairStop();
+      // (a phone that's paired already and comes with an old secret, its pairing answer lost, or its first message
+      // recorded and played again by someone on the Wi-Fi, isn't a wrong try: counted, five replays closed every
+      // pairing window the user opened afterwards)
+      if (!s.phones.some((p) => p.id === keyId(phoneKey))) { if (++this.window.tries >= MAX_TRIES) this.pairStop(); }
       return null;
     }
     const id = keyId(phoneKey);

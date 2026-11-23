@@ -13,7 +13,8 @@
 const fs = require('fs');
 const path = require('path');
 const { PHONE_PREFIX, scopeOf, cleanSplits } = require('../scope');
-const { ownTwin } = require('../stage');
+const { ownTwin, readPlain } = require('../stage');
+const { ignoresCase } = require('../pathcheck');
 
 const URL_MAX = 4096;
 const PROMPT_MAX = 64 * 1024; // characters
@@ -79,6 +80,10 @@ function imageKind(buf) {
  * sensitive sites of their own, sitecombos.js splitsOf), sessionId, agent, model}. `msg`: what the phone sent,
  * {url, prompt, page (text), shot (a Buffer, JPEG or PNG; optional), width}. Nothing in `msg` chooses the
  * site: it is made from the address's host. Returns {args (for Runs.start), remote (the run's mark)}.
+ * `own.agentLevel` 'off': "Agent on this site" is Off for the page's host on this computer (remote.js asks
+ * sitecombos.js agentOffAt). As for a side-panel run there: the agent gets nothing of the page (the phone's
+ * copy and its screenshot are dropped here, never written), can't ask the phone for it (toolRequest), and a
+ * free mod it writes is held for `agent-off-free` (held.js, by the run's agentLevel).
  */
 function remoteStart(own = {}, msg = {}) {
   const phone = own.phone && typeof own.phone === 'object' ? own.phone : {};
@@ -87,8 +92,9 @@ function remoteStart(own = {}, msg = {}) {
   const { url, site, scope } = remoteScope(msg.url, splits);
   if (typeof msg.prompt !== 'string' || !msg.prompt.trim()) throw fail('bad-request', 'missing prompt');
   if (msg.prompt.length > PROMPT_MAX) throw fail('too-big', 'the message is too long');
-  if (typeof msg.page !== 'string') throw fail('bad-request', 'the phone sent no copy of the page');
-  if (Buffer.byteLength(msg.page, 'utf8') > PAGE_MAX) throw fail('too-big', `the phone's copy of the page is over ${PAGE_MAX / 1024 / 1024} MB`);
+  const agentOff = own.agentLevel === 'off';
+  if (typeof msg.page !== 'string' && !(agentOff && (msg.page === undefined || msg.page === null))) throw fail('bad-request', 'the phone sent no copy of the page');
+  if (typeof msg.page === 'string' && Buffer.byteLength(msg.page, 'utf8') > PAGE_MAX) throw fail('too-big', `the phone's copy of the page is over ${PAGE_MAX / 1024 / 1024} MB`);
   let shot = null;
   let shotKind = null;
   if (msg.shot !== undefined && msg.shot !== null) {
@@ -108,8 +114,9 @@ function remoteStart(own = {}, msg = {}) {
     ...(own.sessionId ? { sessionId: own.sessionId } : {}),
     ...(own.agent ? { agent: own.agent } : {}),
     ...(own.model ? { model: own.model } : {}),
+    ...(agentOff ? { agentLevel: 'off' } : {}),
   };
-  const remote = { phone: { id: phone.id, name: typeof phone.name === 'string' ? phone.name.slice(0, 80) : '' }, width, page: msg.page, shot, shotKind, files: null };
+  const remote = { phone: { id: phone.id, name: typeof phone.name === 'string' ? phone.name.slice(0, 80) : '' }, width, page: agentOff ? null : msg.page, shot: agentOff ? null : shot, shotKind: agentOff ? null : shotKind, files: null, ...(agentOff ? { agentOff: true } : {}) };
   return { args, remote };
 }
 
@@ -125,6 +132,7 @@ function writeRemoteFiles(run) {
     fs.writeFileSync(path.join(run.screenshotsReal, name), data, { flag: 'wx', mode: 0o600 });
     return path.join(run.screenshots, name);
   };
+  if (r.agentOff || typeof r.page !== 'string') { r.files = { page: null, shot: null }; r.page = null; r.shot = null; return; } // ("Agent on this site: Off": nothing of the page)
   const files = { page: put(`phone-page-${run.id}.txt`, r.page), shot: null };
   if (r.shot) files.shot = put(`phone-screenshot-${run.id}.${r.shotKind}`, r.shot);
   r.files = files;
@@ -175,20 +183,18 @@ function readDraft(run, id) {
   if (!said || parts.length > 2 || !/^[^._/\\][^/\\]*$/.test(name) || name.length > 200) throw fail('bad-request', 'usage: trif phone try <mod> (a mod of this run\'s phone twin, e.g. `trif phone try bottom-bar`)');
   if (!ownTwin(folder, run.scope, run.splits || [])) throw fail('bad-request', `this run can try only phone mods of its own site (sites/${run.scope}/), not one in sites/${folder.slice(0, 120)}/`);
   if (!run.stage || !run.stage.sites) throw fail('no-mod', 'this run has no working folder (any more)');
-  const dir = path.join(run.stage.sites, folder);
   const missing = () => fail('no-mod', `there is no sites/${folder}/${name}.js in your working folder: save the draft there first (\`trif new ${folder} ${name}\`)`);
+  // (read as stage.js reads the run's copy, readPlain: from inside the twin's folder, a plain file with one name.
+  // The run writes its copy: a hard link there to a file it may not read, the folder swapped for a link, or a
+  // FIFO at the name, and the helper would read for it, and send what it read to the phone.)
   let code;
   try {
-    if (!fs.lstatSync(dir).isDirectory()) throw missing();
-    const fd = fs.openSync(path.join(dir, `${name}.js`), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    try {
-      const st = fs.fstatSync(fd);
-      if (!st.isFile()) throw missing();
-      if (st.size > DRAFT_MAX) throw fail('too-big', `sites/${folder}/${name}.js is over ${DRAFT_MAX / 1024 / 1024} MB: too big to send to the phone`);
-      code = fs.readFileSync(fd, 'utf8');
-    } finally { fs.closeSync(fd); }
+    // (the copy's sites/ by its real path, as readPlain compares; the run can't replace sites/ itself, only what's in it)
+    const root = fs.realpathSync.native(run.stage.sites);
+    const { buf } = readPlain(root, path.join(folder, `${name}.js`), run.stage.ci !== undefined ? run.stage.ci : ignoresCase(root), { max: DRAFT_MAX });
+    code = buf.toString('utf8');
   } catch (e) {
-    if (e.code === 'no-mod' || e.code === 'too-big') throw e;
+    if (e.tooBig) throw fail('too-big', `sites/${folder}/${name}.js is over ${DRAFT_MAX / 1024 / 1024} MB: too big to send to the phone`);
     throw missing();
   }
   return { id: `${folder}/${name}`, code };
@@ -200,6 +206,8 @@ function readDraft(run, id) {
  */
 function toolRequest(run, cmd, args = {}) {
   const tool = REMOTE_TOOLS.get(cmd);
+  // ("Agent on this site: Off": each of them reads the page, or a screenshot of it)
+  if (tool && (run.agentLevel === 'off' || (run.remote && run.remote.agentOff))) throw fail('agent-off', AGENT_OFF);
   if (tool === 'read_page') {
     const selector = typeof args.selector === 'string' ? args.selector.trim() : '';
     if (selector.length > SELECTOR_MAX) throw fail('bad-request', `the selector is over ${SELECTOR_MAX} characters`);
@@ -225,16 +233,20 @@ const NOT_REMOTE = '`trif phone` reaches the page on the user\'s phone, in a run
 function remoteCommand(run, cmd, args, tool) {
   if (typeof cmd !== 'string' || !REMOTE_TOOLS.has(cmd)) return null;
   if (!run || !run.remote) return Promise.reject(fail('not-remote', NOT_REMOTE));
+  if (run.agentLevel === 'off' || run.remote.agentOff) return Promise.reject(fail('agent-off', AGENT_OFF)); // (before anything is asked of the phone)
   if (typeof tool !== 'function') return Promise.reject(fail('away', AWAY));
   return new Promise((resolve) => { resolve(tool(run, cmd, args && typeof args === 'object' ? args : {})); });
 }
 // (what an agent is told when the phone can't be asked: finish without it, as its context says)
 const AWAY = 'the phone isn\'t connected right now (the user put it down, or closed TRIF there), so it can\'t show or try anything: finish from what you have, and say in your reply what you couldn\'t try. The user sees the mod when they\'re back';
 
+// (what a phone's run is told when it asks the phone for the page on a site where the agent is Off)
+const AGENT_OFF = '"Agent on this site" is Off for this site on the user\'s computer (their setting), and it holds for a run from their phone too: you can\'t read the phone\'s page, try a mod on it or take a screenshot of it. Write a style mod or a boxed mod from what the user describes, or say what you\'d need and stop';
+
 /** What the agent's context says of the run (agents/index.js contextText `remote`). */
 function remoteContext(run) {
   const r = run.remote;
-  return { page: r.files ? r.files.page : null, shot: r.files ? r.files.shot : null, width: r.width };
+  return { page: r.files ? r.files.page : null, shot: r.files ? r.files.shot : null, width: r.width, ...(r.agentOff ? { agentOff: true } : {}) };
 }
 
 /**
@@ -254,5 +266,5 @@ function remoteRefusal(run, cmd, args = {}) {
 
 module.exports = {
   remoteStart, remoteAddress, remoteScope, writeRemoteFiles, removeRemoteFiles, remoteContext, remoteRefusal, remoteCommand, toolRequest, readDraft,
-  writeToolShot, imageKind, REMOTE_COMMANDS, REMOTE_TOOLS, NOT_REMOTE, AWAY, PAGE_MAX, SHOT_MAX, PROMPT_MAX, DRAFT_MAX, TOOL_SHOTS,
+  writeToolShot, imageKind, REMOTE_COMMANDS, REMOTE_TOOLS, NOT_REMOTE, AWAY, AGENT_OFF, PAGE_MAX, SHOT_MAX, PROMPT_MAX, DRAFT_MAX, TOOL_SHOTS,
 };

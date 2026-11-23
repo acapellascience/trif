@@ -273,12 +273,14 @@ test('check: fetches and caches the feed, reports what\'s new, records errors', 
     const { ws, root } = appWorkspace('0.1.0', {});
     ws.config.updateFeed = `${server.base}/latest.json`;
     publish(server, k, { version: '0.2.0', tgz: Buffer.from('x') });
-    let s = await U.check(ws, { root, publicKey: k.pub, now: 1000 });
+    // (judged a moment after it was signed: a feed signed later than now is refused)
+    const t = Date.now() + 1000;
+    let s = await U.check(ws, { root, publicKey: k.pub, now: t });
     assert.deepStrictEqual([s.current, s.latest, s.available, s.notes, s.canInstall, s.auto, s.error], ['0.1.0', '0.2.0', true, 'Shiny.', true, false, null]);
     const n = server.hits.length;
-    s = await U.check(ws, { root, publicKey: k.pub, now: 2000 });
+    s = await U.check(ws, { root, publicKey: k.pub, now: t + 1000 });
     assert.equal(server.hits.length, n, 'a fresh answer is reused');
-    s = await U.check(ws, { root, publicKey: k.pub, now: 2000, force: true });
+    s = await U.check(ws, { root, publicKey: k.pub, now: t + 1000, force: true });
     assert.ok(server.hits.length > n, 'force checks again');
 
     // An unsigned (or wrongly signed) feed is an error, and nothing is offered.
@@ -329,6 +331,7 @@ test('install: downloads, checks and runs the new version\'s setup with the reco
     assert.equal(r.warning, null);
     assert.equal(U.installedVersion(ws), '0.2.0');
     assert.equal(U.readState(ws.home).lastInstalled.to, '0.2.0');
+    assert.ok(Date.now() - U.readState(ws.home).verifiedAt < 60000, 'the feed it installed from counts as one seen');
     assert.deepStrictEqual(fs.readdirSync(ws.home).filter((f) => f.startsWith('.update-')), [], 'temp folder removed');
 
     // Now up to date.

@@ -13,6 +13,7 @@
 // them here as it reads the table's).
 
 import { qrMatrix, qrPath } from './qr.js';
+import { phoneAppLink } from './phoneapp.js';
 
 export const TEXT = {
   label: 'Connect a phone',
@@ -61,6 +62,15 @@ export const TEXT = {
   toastNothing: 'Synced with {phone} · nothing new',
   twoPhones: '{phone} and {other}',
   morePhones: '{phone} and {n} more',
+  // Getting the app (phoneapp.js PHONE_APP_URL; none of these show while it is null): a line under the button or
+  // the pairing code while no phone is connected, and its code, in place of the pairing code (drafts, 11-24)
+  appLine: 'No TRIF app on your phone yet?',
+  appGet: 'Get it',
+  appOver: 'Scan this with your iPhone’s camera to get the TRIF app.',
+  appUnder: 'It’s a free beta, through Apple’s TestFlight app. iPhone only for now. Then connect your phone here.',
+  appOpen: 'Open the link',
+  appClose: 'Close',
+  appQrAlt: 'The code for the TRIF app',
 };
 
 const fill = (s, values) => s.replace(/\{(\w+)\}/g, (m, k) => (k in values ? String(values[k]) : m));
@@ -95,8 +105,11 @@ function syncOf(st, p, time) {
  * What the section shows, from its state: {hidden} alone while the helper hasn't said how the link is (no
  * helper, or one from before the link), else {label, line, explanation, toggle: {label, on} | null, phones:
  * [{id, label, remove, sync, conflicts}], syncToggle: {label, on, disabled} | null, qr: {text, over, under, cancel}
- * | null, button: {label, disabled} | null, elsewhere, notes: [{text, error}]}. One of qr, elsewhere and button is
- * there. `sync` (a phone's line) and `syncToggle` only from a helper that has the phone sync (its status has `sync`).
+ * | null, button: {label, disabled} | null, elsewhere, notes: [{text, error}], app: {text, over, under, open, close}
+ * | null, appLine: {text, get} | null}. One of qr, elsewhere and button is there. `sync` (a phone's line) and
+ * `syncToggle` only from a helper that has the phone sync (its status has `sync`). `app` and `appLine` (getting the
+ * phone app) only while there is a link for it (state.appUrl, else phoneapp.js PHONE_APP_URL) and no phone is
+ * connected: `app` is its code, open (getApp), `appLine` the line that opens it.
  */
 export function phoneLinkView(state, now = Date.now(), date = shortDate, time = shortTime) {
   const st = state?.status;
@@ -108,6 +121,8 @@ export function phoneLinkView(state, now = Date.now(), date = shortDate, time = 
   if (state.removed) notes.push({ text: fill(TEXT.removed, { phone: state.removed }), error: false });
   if (st.on && (st.announce === 'missing' || st.announce === 'failing')) notes.push({ text: TEXT.announce, error: false });
   if (state.error) notes.push({ text: state.error, error: true });
+  const appUrl = phoneAppLink(state.appUrl); // (undefined: phoneapp.js PHONE_APP_URL)
+  const getApp = !!appUrl && !phones.length;
   return {
     hidden: false,
     label: TEXT.label,
@@ -122,6 +137,8 @@ export function phoneLinkView(state, now = Date.now(), date = shortDate, time = 
     elsewhere: !pairing && st.here === false ? (typeof st.browser === 'string' && st.browser ? fill(TEXT.elsewhereNamed, { browser: st.browser.slice(0, 40) }) : TEXT.elsewhere) : null,
     button: !pairing && st.here !== false ? { label: TEXT.button, disabled: !!state.busy } : null,
     notes,
+    app: getApp && state.app && !pairing ? { text: appUrl, over: TEXT.appOver, under: TEXT.appUnder, open: TEXT.appOpen, close: TEXT.appClose } : null,
+    appLine: getApp && !(state.app && !pairing) ? { text: TEXT.appLine, get: TEXT.appGet } : null,
   };
 }
 
@@ -202,9 +219,10 @@ export function syncToast(done, { asked = false } = {}) {
  * called whenever what the section shows may have changed. Settings tells it `open(helperConnected)` and
  * `close()`; the background's `phoneLink` messages go to `onMessage(status)`.
  */
-export function createPhoneLink({ request, changed = () => {}, synced = () => {}, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (t) => clearTimeout(t) }) {
-  // (asked: the last Sync now, {at, told: [phone ids], error}, for the phone line: phoneSyncView)
-  const state = { status: null, pairing: null, busy: false, error: '', removed: '', added: '', asked: null };
+export function createPhoneLink({ request, changed = () => {}, synced = () => {}, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (t) => clearTimeout(t), appUrl = undefined }) {
+  // (asked: the last Sync now, {at, told: [phone ids], error}, for the phone line: phoneSyncView; app: the phone
+  // app's code is open; appUrl: its link, phoneapp.js's unless a test gives one)
+  const state = { status: null, pairing: null, busy: false, error: '', removed: '', added: '', asked: null, app: false, appUrl };
   let opened = false;
   let timer = null;
   let asked = 0; // (an answer to an older question never replaces a newer one's)
@@ -307,7 +325,7 @@ export function createPhoneLink({ request, changed = () => {}, synced = () => {}
     /** Settings closed: the code goes, and its window with it. */
     async close() {
       opened = false;
-      state.error = ''; state.removed = ''; state.added = '';
+      state.error = ''; state.removed = ''; state.added = ''; state.app = false;
       await stopPairing();
     },
     onMessage(status) {
@@ -317,7 +335,7 @@ export function createPhoneLink({ request, changed = () => {}, synced = () => {}
     },
     /** The button: the link on if it wasn't, a pairing window, its code. */
     connect: () => act(async () => {
-      state.removed = ''; state.added = '';
+      state.removed = ''; state.added = ''; state.app = false;
       if (!state.status?.on) take(await request({ type: 'phoneLink.on' }));
       const r = await request({ type: 'phoneLink.pair.start' });
       take(r);
@@ -333,6 +351,12 @@ export function createPhoneLink({ request, changed = () => {}, synced = () => {}
       timer = setTimer(() => { timer = null; stopPairing(); }, Math.max(0, r.expires - now()));
     }),
     cancel: stopPairing,
+    /** Get it: the app's code, in place of a pairing code (one code on screen at a time). */
+    async getApp() {
+      state.app = true; state.removed = ''; state.added = '';
+      if (state.pairing) await stopPairing(); else changed();
+    },
+    closeApp() { if (state.app) { state.app = false; changed(); } },
     toggle: (on) => act(async () => {
       state.removed = ''; state.added = '';
       if (!on) dropPairing();
@@ -375,9 +399,10 @@ function qrSvg(doc, text, label) {
 
 /**
  * Draws the section into `root` (hidden while there is nothing to show). `link` is createPhoneLink's;
- * `addMore(host, term)` is the panel's "i" that unfolds an explanation (sidepanel.js).
+ * `addMore(host, term)` is the panel's "i" that unfolds an explanation (sidepanel.js); `openUrl(url)` opens a
+ * link in a tab (the panel's openTab; without it, the link's own target).
  */
-export function renderPhoneLink(root, link, { doc = document, addMore = (host) => host } = {}) {
+export function renderPhoneLink(root, link, { doc = document, addMore = (host) => host, openUrl = null } = {}) {
   const v = link.view();
   root.hidden = !!v.hidden;
   if (v.hidden) { root.replaceChildren(); return; }
@@ -423,6 +448,15 @@ export function renderPhoneLink(root, link, { doc = document, addMore = (host) =
     }
     out.push(ul);
   }
+  if (v.app) {
+    // (the app's code: its link is no secret, so it is also there as a link to open or copy)
+    const box = el('div', 'pl-pair pl-app');
+    const a = el('a', 'pl-app-link', v.app.open);
+    a.href = v.app.text; a.target = '_blank'; a.rel = 'noopener';
+    if (openUrl) a.addEventListener('click', (e) => { e.preventDefault?.(); openUrl(v.app.text); });
+    box.append(el('p', 'note', v.app.over), qrSvg(doc, v.app.text, TEXT.appQrAlt), el('p', 'note', v.app.under), a, btn(v.app.close, '', () => link.closeApp()));
+    out.push(box);
+  }
   if (v.qr) {
     const box = el('div', 'pl-pair');
     box.append(el('p', 'note', v.qr.over), qrSvg(doc, v.qr.text, TEXT.qrAlt), el('p', 'note', v.qr.under), btn(v.qr.cancel, '', () => link.cancel()));
@@ -433,6 +467,14 @@ export function renderPhoneLink(root, link, { doc = document, addMore = (host) =
     const b = btn(v.button.label, 'pl-connect', () => link.connect());
     b.disabled = v.button.disabled;
     out.push(b);
+  }
+  if (v.appLine) {
+    const get = el('button', 'link-btn pl-get-app', v.appLine.get);
+    get.type = 'button';
+    get.addEventListener('click', () => link.getApp());
+    const p = el('p', 'note pl-app-line', `${v.appLine.text} `);
+    p.append(get);
+    out.push(p);
   }
   for (const n of v.notes) {
     const p = el('p', `note${n.error ? ' error' : ''}`, n.text);

@@ -37,6 +37,47 @@ approved, then can move into extension/explain.json so that `trif explain` knows
 | Connect a phone fails: no port could be opened | This computer couldn't open a port for the phone to reach. | round 8 (draft; the helper's words, as a sentence) |
 | Connect a phone fails: the computer's name makes the code's text longer than the code holds (about 270 bytes; a name of some 30 emoji) | This computer's name is too long for the code. Shorten it in System Settings, then try again. | new in round 9 (draft); the pairing window is closed again. Since round 11 the helper cuts a long name in the code (whole characters, then "…"), so this line is a backstop the user shouldn't meet: Tim may drop it |
 
+## Desktop and docs: getting the phone app (11-24, DRAFTS for Tim)
+
+Where someone without the app learns where to get it. The link is TestFlight's public link for the TRIF browser
+app's beta, kept in **one constant, `PHONE_APP_URL` in extension/phoneapp.js**, `null` until the link exists. While
+it is `null`, none of these show (no line, no code, no link) and the site has no /phone page; the release only
+fills it in. `tests/phone-app-link.test.js` checks both states, and that these strings are here.
+"iPhone" only where the fact is that it's iPhone only (TestFlight is); "phone" everywhere else.
+
+**The main line: two options** (A is in the code; B as an alternative):
+
+- **A:** No TRIF app on your phone yet? **Get it**
+- **B:** First time? **Get the TRIF app for iPhone**
+
+| Where | String | Notes |
+|---|---|---|
+| Settings, Connect a phone: under the button, or under the pairing code, while no phone is connected (the main line) | No TRIF app on your phone yet? · Get it | "Get it" is a link-style button. Under the pairing code too, because the phone menu's Sync with phone opens the code at once and a phone without the app can't use it. Gone once a phone is connected |
+| Over the app's code (Get it shows it, in place of the pairing code: one code on screen at a time) | Scan this with your iPhone’s camera to get the TRIF app. | the camera opens TestFlight's page; with no TestFlight app, Apple's page sends them to get it first |
+| Under the app's code | It’s a free beta, through Apple’s TestFlight app. iPhone only for now. Then connect your phone here. | |
+| A link under that | Open the link | opens the TestFlight page in a tab (for sending it to the phone another way) |
+| The button under it | Close | the line again; Connect a phone also closes it |
+| The app's code, for a screen reader | The code for the TRIF app | |
+| docs/PHONE-GUIDE.md, What you need | **The TRIF app on your iPhone.** It's a free beta, through Apple's TestFlight app. On the Mac, under **Connect a phone** in Settings, click **Get it** and scan the code with your iPhone's camera. | no link in the guide itself: Settings follow the constant. If Tim wants the link here too, the test allows exactly the constant's |
+| docs/PHONE-GUIDE.md, If something goes wrong (new row) | The Camera app shows nothing for the code, or **Safari cannot open the page** → That's the pairing code, and it needs the TRIF app. On the Mac, click **Get it** under Connect a phone, install the app, then click **Connect a phone** again. | |
+| README.md, new part "On your phone" | TRIF is also a browser app for your phone (iPhone only for now, in beta). It runs your phone mods, makes new ones, and syncs them with TRIF on your computer. To get it, open Settings in the side panel and, under **Connect a phone**, click **Get it**. How it all works: [Using TRIF on your phone](docs/PHONE-GUIDE.md). | |
+
+timsrobot.com (a patch for main, ~/WebMods-worktrees/site-main/phone-app-site.patch: apply after release-0.4.0 is
+merged to main; it imports the same constant, so nothing shows there either while it is null):
+
+| Where | String | Notes |
+|---|---|---|
+| Home page, under "Free and open source. In beta, for Mac." (the main line: two options; A in the patch) | **A:** And for your phone: **TRIF browser**, in beta on iPhone. · **B:** New: **TRIF on your phone** (iPhone beta) | the bold part links to /phone |
+| /phone, the tab's title | TRIF on your phone · TRIF | |
+| /phone, the heading | TRIF on your phone | |
+| /phone, the line under it | TRIF browser is a full web browser for your phone with TRIF built in: tap the robot and fix the site you're on. | |
+| /phone, the button | Get the beta | opens TestFlight's link; on a computer, the code beside it |
+| /phone, beside the code (computer only) | On your computer? Scan this with your iPhone's camera. | the code is drawn by the page from the same link; hidden on a phone |
+| /phone, under the button | Free, through Apple's TestFlight app. iPhone only for now. | |
+| /phone, "What you need" heading and items | What you need · An iPhone with iOS 17 or newer · Apple's free TestFlight app (the link above takes you there first) · For your own mods: an account with Claude or ChatGPT, your own API key, or TRIF on your computer (0.4 or newer) with a coding agent. A small model that runs on the phone itself also works, for simpler changes. | check the iOS version and the on-device model's wording against the build that ships |
+| /phone, "With your computer" heading and line | With your computer · TRIF on your computer edits phone mods with the full toolkit and keeps them in step with your phone. In the side panel, click the phone button, then **Sync with phone**, and scan the code with your phone's camera. [How it works](https://github.com/acapellascience/trif/blob/main/docs/PHONE-GUIDE.md) | Card 4's words, nearly |
+| /phone, the footer | as the home page's | |
+
 ## Desktop: the phone menu and the phone line (11-18, drafts: extension/sidepanel.js, phonelink.js `phoneSyncView`)
 
 The bar's phone button opens a small menu; the phone line is under the phone view's banner, and under the bar

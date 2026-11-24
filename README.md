@@ -133,6 +133,12 @@ Settings → Extensions and delete the old WebMods app.
 - Commands: `/model sonnet` (or `opus`, `haiku`, `default`: Opus for Claude Code, Codex's own for Codex) switches the model, `/clear` starts a new
   chat, `/compact` shrinks a long conversation, `/context` shows how full it is, `/help` lists these.
 
+### On your phone
+
+TRIF is also a browser app for your phone (iPhone only for now, in beta). It runs your phone mods, makes new
+ones, and syncs them with TRIF on your computer. To get it, open Settings in the side panel and, under
+**Connect a phone**, click **Get it**. How it all works: [Using TRIF on your phone](docs/PHONE-GUIDE.md).
+
 ### Tim's starter mods
 
 Optional: the setup page asks, site by site, before adding them (or `trif setup --examples [sites]`;

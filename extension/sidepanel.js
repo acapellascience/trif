@@ -182,7 +182,7 @@ function openTab(props) {
 // bar already says what that sync did, after Sync now)
 const phoneLink = createPhoneLink({
   request,
-  changed: () => { renderPhoneLink($('#phone-link'), phoneLink, { addMore }); renderPhoneSync(); },
+  changed: () => { renderPhoneLink($('#phone-link'), phoneLink, { addMore, openUrl: (url) => openTab({ url }) }); renderPhoneSync(); },
   synced: (text) => { if (text && !(phoneLink.state.asked && ui.phoneSync && !ui.phoneSync.hidden)) showToast(text); },
 });
 

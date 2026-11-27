@@ -3979,8 +3979,10 @@ trif.css('#ok2 svg { opacity: 0 !important; } #ok2 .ic::after { content: ""; pos
       for (const n of ['invent', 'number', 'key', 'twice', 'truncate', 'other']) as(n, kept);
       as('feedXhr', '1,3'); as('feedXhrJson', '1,3');
       const errs = JSON.stringify((await this.cli(['errors', '--tab', String(win.tabId)], { json: true, timeoutMs: 20000 })).json || []);
-      if (!/the text \\"(9|invented|http:\/\/localhost:1\/e2e-pw-leak)\\" isn't in what the site sent/.test(errs)) problems.push('trif errors doesn\'t say the invented text isn\'t in what the site sent');
-      for (const why of ['the value 424242 isn\'t in what the site sent', 'the key \\"media_url\\" isn\'t in what the site sent', 'more times than what the site sent', 'the text \\"c-n\\" isn\'t in']) {
+      // (extension/sitedata.js's words since the 11-23 hardening, ae0a289: matched place by place; an invented
+      // item and an item sent twice are both "an object at items[3] isn't one of the site's items there …")
+      for (const why of ['an object at items[3] isn\'t one of the site\'s items there', '424242 at count isn\'t what the site sent there (3)',
+        'the field \\"media_url\\" at the top isn\'t in what the site sent there', '\\"c-n\\" at cursor isn\'t what the site sent there (\\"c-next\\")']) {
         if (!errs.includes(why)) problems.push(`trif errors doesn't say: ${why}`);
       }
       // search-box: the user's typing, and Enter, go to the site's search
@@ -5343,7 +5345,9 @@ const say = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 const session = 'e2e-queue';
 let buf = '', closed = false, busy = false;
 const waiting = [];
-const take = (m) => { say({ type: 'user', message: { role: 'user', content: m.message.content }, session_id: session, isReplay: true }); return m.message.content; };
+// (what the user typed: the panel adds what was in view at Send after it, extension/inview.js, since 11-21)
+const typed = (t) => String(t).split('\\n\\n--- In view when I sent')[0];
+const take = (m) => { say({ type: 'user', message: { role: 'user', content: m.message.content }, session_id: session, isReplay: true }); return typed(m.message.content); };
 const turn = (first) => {
   busy = true;
   const text = take(first);
@@ -5668,16 +5672,35 @@ say({ type: 'result', subtype: 'success', is_error: false, result: text, session
           .catch(async () => JSON.stringify((await cards()).filter((c) => c.mod === `${site}/e2e-broke`).map((c) => [c.done || '', !!c.undoneFix])));
         if (states !== want) problems.push(`the cards after Undo fix: ${states}`);
       }
-      // a style mod whose selector stops matching: on ?has=1 it matched; three loads without, then flagged
+      // a style mod whose selector stops matching: on ?has=1 it matched; three loads without, then flagged.
+      // (it's flagged only on a page where it was found on modhealth.js MATCH_LOADS (2) counted loads: the loads
+      // above may not all count for it, e.g. one while the mods are registered again after e2e-broke changed,
+      // which a busy run makes likelier; so loads with its element until two have)
+      const quietHits = async () => { const h = await this.ext(`async (id) => ((await chrome.storage.local.get('modHealth')).modHealth || {})[id] || null`, [`${site}/e2e-quiet`]).catch(() => null);
+        return Math.max(0, ...Object.entries(h?.pages || {}).filter(([pg]) => pg.endsWith('/health.html')).map(([, x]) => x.hits || 0)); };
+      for (let i = 0; i < 4 && (await quietHits()) < 2; i++) {
+        const had = await quietHits();
+        await go(`?has=1&m=${i}`);
+        await waitFor('the load counted', async () => ((await quietHits()) > had) || null, { timeoutMs: 15000, intervalMs: 500 }).catch(() => {});
+      }
+      if ((await quietHits()) < 2) problems.push(`the quiet mod was found on ${await quietHits()} counted loads, not 2`);
       for (let i = 0; i < 3; i++) { await go(`?n=${i}`); await sleep(10500); }
       const quiet = await waitFor('the may-be-broken card', async () => (await cards()).find((c) => c.mod === `${site}/e2e-quiet`) || null, { timeoutMs: 8000, intervalMs: 500 }).catch(() => null);
-      if (!quiet || quiet.text !== 'E2E Quiet may be broken on 127.0.0.1/health.html: nothing it looks for is on the page any more. Want me to fix it?') problems.push(`the may-be-broken card: ${JSON.stringify(quiet)}`);
+      if (!quiet || quiet.text !== 'E2E Quiet may be broken on 127.0.0.1/health.html: nothing it looks for is on the page any more. Want me to fix it?') {
+        const st = ((await this.cli(['status'], { json: true, timeoutMs: 20000 })).json?.extension?.mods || []).find((x) => x.id === `${site}/e2e-quiet`);
+        problems.push(`the may-be-broken card: ${JSON.stringify(quiet)} (the quiet mod: ${JSON.stringify(st && { on: st.on, enabled: st.enabled, newOff: st.newOff, held: st.held, broken: st.broken, health: st.health })}; its health: ${JSON.stringify(await this.ext(`async (id) => { const h = (await chrome.storage.local.get('modHealth')).modHealth || {}; const e = h[id]; return e ? { pages: e.pages, errors: Object.keys(e.errors || {}) } : null; }`, [`${site}/e2e-quiet`]).catch((x) => String(x)))})`);
+      }
       const r3 = await row('e2e-quiet');
       if (!r3 || r3.badge !== 'may be broken') problems.push(`the quiet mod's badge: ${JSON.stringify(r3)}`);
       // Fix it on it: the stand-in finds nothing broken and runs the prompt's `trif not-broken` (through the run's
       // own scope); the card says Not broken., the badge goes, and three more loads without bring no new card
-      await this.panel(`async () => { const c = [...document.querySelectorAll('#messages li.break-card')].pop(); if (c) c.scrollIntoView({ block: 'center' }); return true; }`);
-      await this.panelClick('#messages li.break-card:last-of-type .break-actions .btn.go');
+      // (its own card, found by its words: not "the last li", which is whatever the chat shows last)
+      const quietCard = await this.panel(`async () => { const c = [...document.querySelectorAll('#messages li.break-card')].filter((li) => li.textContent.includes('E2E Quiet may be broken')).pop();
+        document.querySelectorAll('[data-e2e-quiet]').forEach((x) => x.removeAttribute('data-e2e-quiet'));
+        if (!c) return { found: false, last: [...document.querySelectorAll('#messages > li')].slice(-3).map((li) => li.className + ': ' + li.textContent.slice(0, 100)) };
+        c.setAttribute('data-e2e-quiet', ''); c.scrollIntoView({ block: 'center' }); return { found: true, buttons: [...c.querySelectorAll('.break-actions .btn')].map((b) => b.className + ': ' + b.textContent) }; }`);
+      if (!quietCard.found || !quietCard.buttons.some((b) => /\bgo\b/.test(b))) throw new Error([...problems, `no Fix it on the quiet mod's card: ${JSON.stringify(quietCard)}`].join('\n'));
+      await this.panelClick('#messages li.break-card[data-e2e-quiet] .break-actions .btn.go');
       const nbFile = path.join(standin, 'not-broken.txt');
       const nbCard = await waitFor('the card after trif not-broken', async () => { const c = await chat(); const q = c.messages.find((m) => m.kind === 'modError' && m.mod === `${site}/e2e-quiet`); return !c.run && q && q.done === 'notBroken' ? q : null; }, { timeoutMs: 60000, intervalMs: 500 })
         .catch(async () => { problems.push(`trif not-broken from the run: ${fs.existsSync(nbFile) ? fs.readFileSync(nbFile, 'utf8').slice(0, 300) : 'never ran'}; ${JSON.stringify((await cards()).filter((c) => c.mod === `${site}/e2e-quiet`))}`); return null; });

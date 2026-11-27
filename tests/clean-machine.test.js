@@ -183,7 +183,7 @@ test('a computer with no Node: install.sh, the helper, `trif` in sandboxed runs,
   const PATH = `${agentBin}:${NO_NODE_PATH}`;
   const env = {
     HOME: home, PATH, TRIF_HOME: ws, TRIF_DEFAULT_AGENT_DIRS: '', TRIF_UPDATE_DELAY: '2000000000', TRIF_NO_LAUNCHCTL: '1',
-    TRIF_BOX_ROOT: path.join(home, 'Library', 'Caches', 'TRIF', 'boxes'), TRIF_CLAUDE_MANAGED_DIR: path.join(S, 'no-claude-managed'), ...kc.env,
+    TRIF_BOX_ROOT: path.join(home, 'Library', 'Caches', 'TRIF', 'boxes'), TRIF_CLAUDE_MANAGED_DIR: path.join(S, 'no-claude-managed'), TRIF_CODEX_MANAGED_DIR: path.join(S, 'no-codex-managed'), ...kc.env,
   };
   assert.notStrictEqual(spawnSync('/bin/sh', ['-c', 'command -v node'], { env }).status, 0, 'no node on PATH');
   const trif = (args, opts) => run(path.join(ws, 'bin', P.CLI_NAME), args, env, opts);

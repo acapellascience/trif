@@ -10,9 +10,10 @@ const { encode, Decoder } = require('../helper/lib/framing');
 
 const REPO = path.resolve(__dirname, '..');
 
-// Tests that run agents in this process read Claude Code's managed settings from a folder with none,
-// never the system's (agents/claude-managed.js).
+// Tests that run agents in this process read Claude Code's and Codex's managed settings from a folder with
+// none, never the system's (agents/claude-managed.js, agents/codex-managed.js).
 if (!process.env.TRIF_CLAUDE_MANAGED_DIR) process.env.TRIF_CLAUDE_MANAGED_DIR = path.join(os.tmpdir(), 'trif-tests-no-claude-managed');
+if (!process.env.TRIF_CODEX_MANAGED_DIR) process.env.TRIF_CODEX_MANAGED_DIR = path.join(os.tmpdir(), 'trif-tests-no-codex-managed');
 const HOST_JS = path.join(REPO, 'helper', 'host.js');
 const CLI_JS = path.join(REPO, 'helper', 'cli.js');
 
@@ -58,6 +59,7 @@ function testEnv(home, extra = {}) {
     // Never the real Claude Code managed settings (agents/claude-managed.js): a folder with none, unless a
     // test brings some.
     TRIF_CLAUDE_MANAGED_DIR: path.join(home, 'no-claude-managed'),
+    TRIF_CODEX_MANAGED_DIR: path.join(home, 'no-codex-managed'),
     // The phone link (helper/lib/phonelink/): never the real dns-sd, which would announce on the Wi-Fi (a
     // program that isn't there, unless a test brings a stand-in: tests/fake-dns-sd.js), and a listener, if a
     // test turns the link on, on this computer alone.

@@ -131,6 +131,37 @@ test('claude: the messages say what the organization\'s settings do', () => {
   assert.equal(claude.orgBlocked(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: '3 mods' }] } })), null);
 });
 
+// A policyHelper (code.claude.com/docs/en/settings-reference#policyhelper, read 11-27): a program the MDM profile
+// or a managed file names, whose output becomes the session's managed settings. TRIF can't know what it will
+// say, so it counts as loosening (asked: "Use Claude Code anyway"). Claude Code ignores one in server-managed
+// settings, and an invalid entry (a bare string, no path): so does TRIF. (Brought over from windows-security
+// 45b75e9, the Mac's half.)
+test('claude-managed: a policyHelper (a program computes the policy): asked, from a managed file or the MDM profile; not from server-managed settings', () => {
+  const HELPER = { policyHelper: { path: '/usr/local/bin/claude-policy', timeoutMs: 5000 } };
+  const want = /^come from a program \(\/usr\/local\/bin\/claude-policy\) whose answer TRIF can’t check$/;
+  // a managed file, or a drop-in beside it
+  let r = check({ 'managed-settings.json': HELPER });
+  assert.ok(r.loosens.some((x) => want.test(x)), r.loosens.join('; '));
+  assert.deepEqual(r.breaks, []);
+  r = check({ 'managed-settings.d/10-helper.json': HELPER });
+  assert.ok(r.loosens.some((x) => want.test(x)), r.loosens.join('; '));
+  // server-managed settings: not (Claude Code never runs it from there)
+  assert.deepEqual(check({ 'remote-settings.json': HELPER }).loosens, []);
+  assert.deepEqual(check({ 'remote-settings.json': { settings: HELPER } }).loosens, []);
+  // a bare string, or no path: Claude Code drops the entry and runs no helper
+  for (const policyHelper of ['/usr/local/bin/claude-policy', {}, { path: '' }, { path: 42 }]) assert.deepEqual(check({ 'managed-settings.json': { policyHelper } }).loosens, [], JSON.stringify(policyHelper));
+  // the Mac's MDM profile, in the test folder (a plist): asked too
+  if (process.platform === 'darwin') {
+    const d = fixture({});
+    const plist = path.join(d, 'com.anthropic.claudecode.plist');
+    require('child_process').execFileSync('/usr/bin/plutil', ['-create', 'xml1', plist]);
+    require('child_process').execFileSync('/usr/bin/plutil', ['-insert', 'policyHelper', '-json', JSON.stringify({ path: '/usr/local/bin/claude-policy' }), plist]);
+    assert.ok(managed.check({ dir: d, platform: 'darwin' }).loosens.some((x) => want.test(x)));
+  }
+  // the chat's message, as for any loosening setting
+  assert.match(claude.withoutSandboxMessage(check({ 'managed-settings.json': HELPER })), /^Your organization's Claude Code settings come from a program \(\/usr\/local\/bin\/claude-policy\) whose answer TRIF can’t check, which replaces TRIF's sandbox/);
+});
+
 // ---- through the helper, with a fake Claude Code
 
 function fakeClaude() {

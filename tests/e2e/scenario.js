@@ -915,6 +915,7 @@ class Scenario {
     // Never the computer's own Claude Code managed settings (helper/lib/agents/claude-managed.js): a folder
     // with none.
     env.TRIF_CLAUDE_MANAGED_DIR = path.join(this.work, 'no-claude-managed');
+    env.TRIF_CODEX_MANAGED_DIR = path.join(this.work, 'no-codex-managed');
     this.helperHome = env.HOME;
     // Upgrading: TRIF with access to every site, as for someone who installed it when <all_urls> was
     // required (Chrome and Firefox keep it on the update). Fresh: only the sites the user allows.

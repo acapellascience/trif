@@ -99,7 +99,7 @@ async function setup(only = '') {
     HOME: home, PATH, TRIF_HOME: path.join(home, '.trif'), // (the default workspace: ~/.trif)
     TRIF_DEFAULT_AGENT_DIRS: '', TRIF_UPDATE_DELAY: '2000000000', TRIF_NO_LAUNCHCTL: '1', TRIF_RUNTIME: 'off',
     TRIF_BOX_ROOT: path.join(home, 'Library', 'Caches', 'TRIF', 'boxes'), // (where they are by default)
-    TRIF_CLAUDE_MANAGED_DIR: path.join(S, 'no-claude-managed'), ...kc.env,
+    TRIF_CLAUDE_MANAGED_DIR: path.join(S, 'no-claude-managed'), TRIF_CODEX_MANAGED_DIR: path.join(S, 'no-codex-managed'), ...kc.env,
   };
   // The workspace, by the copy's own setup (non-interactive: no browser opened, no wait, no CLI link).
   const r = spawnSync(process.execPath, [path.join(code, 'helper', 'cli.js'), 'setup', '--link', '--no-link', '--no-examples', '--native-dir', path.join(S, 'native')],

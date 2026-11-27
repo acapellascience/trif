@@ -1,30 +1,72 @@
 {
-  "source": "Tim's phone mods: ~/.trif/sites/phone~<site>/<mod>.js, copied unchanged on 2026-11-27 (Tim's pick of 11-27). Each package is one site's set; a mod waiting for Tim's OK isn't copied.",
+  "source": "Tim's phone mods: ~/.trif/sites/phone~<site>/<mod>.js, copied on 2026-11-27 (Tim's pick of 11-27): unchanged, except the trimmed copies below.",
   "descriptions": "DRAFT: Tim's words, until he approves them",
   "packages": [
     {
       "id": "pink-google",
       "name": "Pink Google",
       "description": "Google in hot pink, with a logo that bounces around like an old DVD player, and the clutter gone.",
-      "mods": ["pink-google", "pink-ask-bar", "dvd-google-logo", "google-search-mod", "hide-google-promos", "hide-trending-searches"]
+      "mods": [
+        "pink-google",
+        "pink-ask-bar",
+        "dvd-google-logo",
+        "anya-s-unicorn",
+        "google-search-mod",
+        "hide-google-promos",
+        "hide-trending-searches"
+      ]
     },
     {
       "id": "tims-twitter",
       "name": "Tim's Twitter",
       "description": "X the way I like it: grey newsprint, a real search page, filters for the timeline, and no nagging to get the app.",
-      "mods": ["newsprint-x", "x-timeline-filters", "x-just-search", "solid-bottom-bar", "no-who-to-follow", "never-get-the-app", "no-open-in-app-pop-up"]
+      "mods": [
+        "newsprint-x",
+        "x-timeline-filters",
+        "x-just-search",
+        "solid-bottom-bar",
+        "no-who-to-follow",
+        "never-get-the-app",
+        "no-open-in-app-pop-up"
+      ]
     },
     {
       "id": "timstube",
       "name": "Tim'sTube",
       "description": "YouTube that opens on your subscriptions, keeps playing when you leave, and skips Shorts and games.",
-      "mods": ["subscriptions-first", "button-feed", "background-play", "collapsing-top-bar", "comment-quick-actions", "no-shorts", "no-playables"]
+      "mods": [
+        "subscriptions-first",
+        "button-feed",
+        "background-play",
+        "collapsing-top-bar",
+        "comment-quick-actions",
+        "no-shorts",
+        "no-playables"
+      ]
     },
     {
       "id": "feedbook",
       "name": "FeedBook",
-      "description": "Facebook as a feed of your friends: no Reels, no stories, no people you don't know.",
-      "mods": ["feedbook", "mod-helper", "filter-people-you-don-t-follow", "filter-people-you-may-know", "filter-reels", "filter-ai-content", "filter-dating-notifications", "hide-reels", "hide-stories", "hide-open-app", "marketplace-message-in-messenger"]
+      "description": "Facebook as a feed of your friends: no ads, no Reels, no stories, no people you don't know.",
+      "mods": [
+        "feedbook",
+        "mod-helper",
+        "filter-ads",
+        "filter-people-you-don-t-follow",
+        "filter-people-you-may-know",
+        "filter-groups",
+        "filter-reels",
+        "filter-ai-content",
+        "filter-dating-notifications",
+        "hide-reels",
+        "hide-stories",
+        "hide-open-app",
+        "marketplace-message-in-messenger"
+      ]
     }
-  ]
+  ],
+  "trimmed": {
+    "facebook.com/filter-ads.js": "comments only (Tim 11-27, \"trim and publish\"): the ads quoted from his feed, the place and the dates taken out of the comments; the code unchanged",
+    "facebook.com/filter-groups.js": "comments only (Tim 11-27): the friend named in a comment, and its date, taken out; the code unchanged"
+  }
 }

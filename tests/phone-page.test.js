@@ -82,8 +82,8 @@ test('phone: site/src/phone-files.js is up to date with site/phone/ (node site/b
   assert.deepStrictEqual(HARNESSES.map((h) => [h.file, h.sites]), [['chatgpt.com-chatgpt.js', ['chatgpt.com']], ['claude.ai-claude.js', ['claude.ai']]]);
   // (Tim's pick, 11-27: four packages, one site's mods each; every mod in one)
   assert.deepStrictEqual(PACKAGES.map((p) => [p.id, p.name, p.site, p.mods.length]), [
-    ['pink-google', 'Pink Google', 'google.com', 6], ['tims-twitter', "Tim's Twitter", 'x.com', 7],
-    ['timstube', 'Tim\'sTube', 'm.youtube.com', 7], ['feedbook', 'FeedBook', 'facebook.com', 11]]);
+    ['pink-google', 'Pink Google', 'google.com', 7], ['tims-twitter', "Tim's Twitter", 'x.com', 7],
+    ['timstube', 'Tim\'sTube', 'm.youtube.com', 7], ['feedbook', 'FeedBook', 'facebook.com', 13]]);
   assert.deepStrictEqual(PACKAGES.flatMap((p) => p.mods).sort(), MODS.map((m) => m.id).sort());
   assert.ok(!MODS.some((m) => m.slug === 'profile-styler'), 'Profile Styler stays out');
   assert.ok(PACKAGES.find((p) => p.id === 'feedbook').mods.includes('facebook.com-mod-helper'), 'the filters need Mod helper');

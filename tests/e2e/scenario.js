@@ -809,6 +809,7 @@ class Scenario {
       // already has ~/.trif, and its updater runs the new package's `setup --copy --no-link --home ~/.trif`:
       // helper/lib/update.js install. Both are tested, 0.2.x being where most users come from.)
       const oldVersion = (I.readJson(path.join(oldPkg, 'package.json')) || {}).version || '0.0.0';
+      this.oldVersion = oldVersion;
       const from02 = !/^0\.[01]\./.test(oldVersion);
       const legacy = from02 ? this.trif : path.join(this.home, '.webmods');
       if (!fs.existsSync(path.join(legacy, 'sites'))) throw new Error(`the old setup (${oldVersion}) made no ${legacy}/sites`);
@@ -1035,8 +1036,11 @@ class Scenario {
       const byId = new Map(st.mods.map((m) => [m.id, m]));
       const px = byId.get('x.com/detox-timeline');
       // Every one of Tim's mods arrives off on a new install (ticked means on the computer, not switched on);
-      // an existing install keeps its switches.
-      if (this.o.kind === 'fresh') {
+      // an existing install keeps its switches. (The switches are the browser's: this scenario's browser is a new
+      // profile either way. Before 0.3.0 a mod the browser hadn't seen ran; since 0.3.0's "mods from outside the
+      // chat start off, Tim's too" (524c5c3) it starts off, so after an upgrade from 0.3.x they're as fresh.)
+      const startsOff = this.o.kind === 'fresh' || !/^0\.[012]\./.test(this.oldVersion || '0.0.0');
+      if (startsOff) {
         const on = want.filter((id) => byId.get(id)?.enabled !== false);
         if (on.length) throw new Error(`should start off: ${on.join(', ')}`);
         // (the user turns some on, for the checks below)
@@ -1568,6 +1572,14 @@ class Scenario {
       }, { timeoutMs: 45000, intervalMs: 1000 }).catch(async (e) => {
         throw new Error(`${e.message}: ${(await status()).split('\n').filter((l) => ids.some((id) => l.includes(id))).map((l) => l.trim()).join(' | ')}`);
       });
+      // (and a card for the site's mods together, if one comes once they run: after an upgrade the three may run on
+      // their own approvals from before site approvals, and then the newest asks in its review, helper/lib/sitecombos.js)
+      let together = 0;
+      for (let i = 0; i < 6; i++) {
+        if (await this.approvalState()) { together++; await this.d.click(this.panelCtx, '#approval .ap-allow').catch(() => {}); }
+        await sleep(1000);
+      }
+      if (together) this.r.note(`x.com pictures: ${together} more card(s) allowed once the three ran`);
       const out = [];
       for (const size of ['200x200', '400x400']) {
         const url = size === '400x400' ? `${base}?s=400` : base;

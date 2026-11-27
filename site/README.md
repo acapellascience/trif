@@ -18,6 +18,21 @@ every request there to the same path on `timsrobot.com`, so older installs' "Rep
   `trif://open?url=https://…`), and hands it to Safari as a download ("Profile Downloaded"). No requests, no
   cookies, nothing stored. Its words: docs/CLIP-PAGE-STRINGS.md.
 
+## The phone page
+
+`timsrobot.com/phone` (`phonePage` in `src/pages.js`): getting the phone app (TestFlight's public link is
+`extension/phoneapp.js` PHONE_APP_URL; while it's null the page says the link is coming and the home page has no line
+for it) and, both optional, what can be added to the app: **harnesses** (`site/phone/harnesses/`, copied from branch
+`harness` at the commit in `build-phone.js` HARNESSES_FROM) and **Tim's mods** (`site/phone/mods/<site>/<mod>.js`,
+as desktop keeps them; empty until Tim picks). `/harnesses` (the app's own setup link) redirects to `/phone#harnesses`.
+
+`node site/build-phone.js` (also run by `build-demo.js`, so by every deploy, and by `dev.js`) bundles them into
+`src/phone-files.js`, each with its **Add to TRIF** link, `trif://add?v=1&name=<site>-<mod>.js&z=<raw deflate,
+base64url>&h=<16 hex of its sha256>` (256 KB at most: the app's decoder, FolderWatch.swift). A mod's browser-origin
+header lines are left out. On a computer each item shows a QR code of `/phone#<id>` instead of the button (a whole
+file is too long for any QR code); every item also has its file at `/phone/files/<site>-<mod>.js` (a download).
+`tests/phone-page.test.js` reads every link back as the app does.
+
 ## The demo
 
 The home page has a "Try the demo" tab on its right edge (shown by `demo.js`; without script there's no

@@ -5,6 +5,8 @@
 // once: while it is null the home page has no line for it and /phone isn't there (index.js).
 import { PHONE_APP_URL, phoneAppLink } from '../../extension/phoneapp.js';
 import { qrMatrix, qrPath } from '../../extension/qr.js';
+// /phone's harnesses and Tim's mods (site/phone/, built by site/build-phone.js).
+import { HARNESSES as PHONE_HARNESSES, MODS as PHONE_MODS } from './phone-files.js';
 
 // The colours: dark only, whatever the visitor's system is set to. The home page's mods (neon, the rave, the
 // robot's glow) are made for a dark page, and the demo's panel matches it (demo/panel.css).
@@ -364,51 +366,129 @@ export const WINDOWS_JS = `(() => {
 })();
 `;
 
-// /phone: the phone app, and its link (a code beside it on a computer, drawn here from the same link: no script).
+// /phone: the phone app (its link, with a code beside it on a computer) and, both optional, what can be added to it:
+// harnesses and Tim's mods (site/phone/, built into phone-files.js by build-phone.js). Plain HTML, no script: each
+// item's Add to TRIF is its trif://add link (built at build time), and on a computer, where that link goes nowhere, a
+// code of this page's address at that item takes the place of the button. (A trif://add link holds the whole file:
+// a harness's is about 5,000 characters, more than any QR code holds, so the code opens the page on the phone, at
+// the item, and its button does the rest.)
+//
+// DRAFT (Tim's words, marked "DRAFT" where they are): the empty Tim's mods line, the line while there's no link yet.
+// The rest (how to, labels, buttons) is functional copy; the lead, the beta lines and "With your computer" are the
+// planned page's (site-main's phone-app-site.patch); "Harness your chatbot into a TRIFbot" is the app's own setup line.
 const PHONE_STYLE = `
 main.phone { max-width: 720px; }
 .small { color: var(--muted); margin: 0; font-size: 14px; }
 footer { max-width: 720px; margin: 0 auto; padding: 22px 16px 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display: flex; gap: 18px; flex-wrap: wrap; }
 footer a { color: var(--muted); }
+.btn { display: inline-block; font-weight: 600; text-decoration: none; border-radius: 9px; padding: 10px 20px; background: var(--accent); color: var(--on-accent); }
 .phone-get { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; margin: 22px 0 8px; }
-.phone-get .btn { display: inline-block; }
 .phone-qr { display: flex; gap: 14px; align-items: center; }
 .phone-qr svg { width: 132px; height: 132px; border-radius: 8px; flex: none; }
-.phone-qr p { margin: 0; color: var(--muted); max-width: 200px; }
+.phone-qr p { margin: 0; color: var(--muted); max-width: 220px; font-size: 14px; }
 .phone-line a, main.phone a:not(.btn) { color: var(--accent); }
-main.phone h2 { font-size: 20px; margin: 32px 0 10px; }
+main.phone h2 { font-size: 22px; margin: 44px 0 10px; letter-spacing: -0.01em; }
+main.phone h3 { font-size: 18px; margin: 30px 0 8px; }
 main.phone ul { padding-left: 18px; color: var(--muted); display: grid; gap: 6px; }
+main.phone ul b { color: var(--fg); font-weight: 600; }
 main.phone p { color: var(--muted); }
 main.phone .lead { color: var(--fg); }
-/* (on a phone the code is no use: the button is the way) */
-@media (max-width: 720px), (pointer: coarse) { .phone-qr { display: none; } }
+main.phone .tagline { color: var(--fg); font-weight: 600; margin: 0 0 6px; }
+.items { display: grid; gap: 14px; margin: 16px 0; }
+.item { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 6px; scroll-margin-top: 16px; }
+.item:target { border-color: var(--accent); }
+.item h4 { margin: 0; font-size: 17px; }
+.item .for { margin: 0; color: var(--muted); font-size: 14px; }
+.item .for b { color: var(--fg); font-weight: 600; }
+.item .desc { margin: 0; color: var(--fg); }
+.item .act { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.item .file { font-size: 14px; color: var(--muted); }
+.item .file a { overflow-wrap: anywhere; }
+.empty { border: 1px dashed var(--line); border-radius: 12px; padding: 16px 20px; margin: 16px 0; }
+.note { color: var(--muted); font-size: 14px; }
+/* On a computer: the code, not Add to TRIF (a trif:// link opens nothing there). On a phone: the button, not the
+   code (no use on the screen that would scan it). */
+.add { display: none; }
+@media (max-width: 720px), (pointer: coarse) { .phone-qr { display: none; } .add { display: inline-block; } }
 `;
-function qrSvg(text) {
+function qrSvg(text, label) {
   const { d, size } = qrPath(qrMatrix(text));
-  return `<svg viewBox="0 0 ${size} ${size}" role="img" aria-label="The code for the TRIF app" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  return `<svg viewBox="0 0 ${size} ${size}" role="img" aria-label="${esc(label)}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
 }
-/** The /phone page for the app's link `appUrl`, or null when there is none (no page then). */
-export function phonePage(appUrl = PHONE_APP_URL) {
+const KB = (n) => `${n < 10240 ? (n / 1024).toFixed(1) : Math.round(n / 1024)} KB`;
+const PHONE_IDS = new Set(['get', 'add', 'harnesses', 'mods', 'how']);
+
+/** One harness or mod (phone-files.js) as the page lists it. */
+function phoneItem(it) {
+  if (PHONE_IDS.has(it.id) || !/^[a-z0-9][a-z0-9.-]*$/.test(it.id)) throw new Error(`/phone: ${it.id} can't be an item's id`);
+  const sites = it.sites.map((s) => `<b>${esc(s)}</b>`).join(', ');
+  return `
+<article class="item" id="${it.id}">
+  <h4>${esc(it.name)}</h4>
+  <p class="for">For ${sites}${it.version ? ` · version ${esc(it.version)}` : ''}</p>
+  ${it.description ? `<p class="desc">${esc(it.description)}</p>` : ''}
+  <div class="act">
+    <a class="btn add" href="${esc(it.link)}">Add to TRIF</a>
+    <div class="phone-qr">${qrSvg(`${SITE}/phone#${it.id}`, `The code for ${it.name} on this page`)}<p>Scan with your phone's camera: this opens on your phone, at ${esc(it.name)}. Then tap Add to TRIF.</p></div>
+    <span class="file"><a href="/phone/files/${esc(it.file)}" download="${esc(it.file)}">Download the file</a> (${esc(it.file)}, ${KB(it.bytes)})</span>
+  </div>
+</article>`;
+}
+
+/** The /phone page for the app's link `appUrl` (none yet: a line saying it's coming), and the items to add. */
+export function phonePage(appUrl = PHONE_APP_URL, { harnesses = PHONE_HARNESSES, mods = PHONE_MODS } = {}) {
   const url = phoneAppLink(appUrl);
-  if (!url) return null;
+  const get = url ? `
+<div class="phone-get">
+  <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Get the beta</a>
+  <div class="phone-qr">${qrSvg(url, 'The code for the TRIF app')}<p>On your computer? Scan this with your iPhone's camera.</p></div>
+</div>
+<p class="small">Free, through Apple's TestFlight app. iPhone only for now.</p>` : `
+<!-- DRAFT (Tim's words): while there's no public link -->
+<p class="small">The public beta's link is coming soon. iPhone only for now.</p>`;
   return page('TRIF on your phone · TRIF', `
 <h1>TRIF on your phone</h1>
 <p class="lead">TRIF browser is a full web browser for your phone with TRIF built in: tap the robot and fix the site you're on.</p>
-<div class="phone-get">
-  <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Get the beta</a>
-  <div class="phone-qr">${qrSvg(url)}<p>On your computer? Scan this with your iPhone's camera.</p></div>
-</div>
-<p class="small">Free, through Apple's TestFlight app. iPhone only for now.</p>
-<h2>What you need</h2>
+<section id="get">
+<h2>Get the app</h2>${get}
+<h3>What you need</h3>
 <ul>
   <li>An iPhone with iOS 17 or newer</li>
-  <li>Apple's free TestFlight app (the link above takes you there first)</li>
-  <li>For your own mods: an account with Claude or ChatGPT, your own API key, or TRIF on your computer (0.4 or newer) with a coding agent. A small model that runs on the phone itself also works, for simpler changes.</li>
+  <li>Apple's free TestFlight app${url ? ' (the link above takes you there first)' : ''}</li>
+  <li>For your own mods, any one of: a chatbot's website you sign in to (with copy and paste, or a harness below), your own API key (Anthropic, OpenAI or OpenRouter), TRIF on your computer (0.4 or newer) with a coding agent, or the small model that runs on the phone itself, for simpler changes.</li>
 </ul>
-<h2>With your computer</h2>
-<p>TRIF on your computer edits phone mods with the full toolkit and keeps them in step with your phone. In the side panel, click the phone button, then <b>Sync with phone</b>, and scan the code with your phone's camera. <a href="${REPO}/blob/main/docs/PHONE-GUIDE.md" target="_blank" rel="noopener">How it works</a></p>`, {
+<h3>With your computer</h3>
+<p>TRIF on your computer edits phone mods with the full toolkit and keeps them in step with your phone. In the side panel, click the phone button, then <b>Sync with phone</b>, and scan the code with your phone's camera. <a href="${REPO}/blob/main/docs/PHONE-GUIDE.md" target="_blank" rel="noopener">How it works</a></p>
+</section>
+<section id="add">
+<h2>Optional: add to TRIF</h2>
+<p>The app comes with no harnesses and no mods. Everything here is optional: TRIF works without any of it, and you can add or delete any of it at any time.</p>
+<h3 id="harnesses">Harnesses</h3>
+<p class="tagline">Harness your chatbot into a TRIFbot.</p>
+<p>A harness plugs a chatbot's website into TRIF's chat. TRIF puts your request in the chatbot's message box, you press Send, and the mod in its reply comes back to TRIF, which asks before adding it. Without a harness, a chatbot's site still works with copy and paste.</p>
+<p class="note">Unofficial: these harnesses aren't made or endorsed by Anthropic or OpenAI. You sign in to your own account on the chatbot's site, and you press Send yourself.</p>
+<div class="items">${harnesses.map(phoneItem).join('')}
+</div>
+<h3 id="mods">Tim's mods</h3>
+${mods.length ? `<!-- DRAFT (Tim's words) -->
+<p>Mods Tim made for his own phone.</p>
+<div class="items">${mods.map(phoneItem).join('')}
+</div>` : `<!-- DRAFT (Tim's words): while site/phone/mods/ is empty -->
+<p class="empty">None here yet: Tim is picking which of his mods to share.</p>`}
+<h3 id="how">How adding works</h3>
+<ul>
+  <li><b>On your phone:</b> tap <b>Add to TRIF</b>. TRIF opens and shows what it is, what it can do and its code. Nothing is added until you say so.</li>
+  <li><b>On a computer:</b> scan an item's code with your phone's camera. This page opens on your phone at that item; tap <b>Add to TRIF</b> there.</li>
+  <li><b>In TRIF's own browser:</b> tap <b>Download the file</b>. TRIF asks about it right away.</li>
+  <li><b>Or keep the file:</b> download it, then open it with TRIF (in Files, share it to TRIF), or AirDrop it to your phone.</li>
+</ul>
+<p class="note">Add to TRIF needs the app on your phone.</p>
+</section>`, {
     style: PHONE_STYLE,
     after: `\n<footer><a href="/">Home</a><a href="${REPO}" target="_blank" rel="noopener">GitHub</a><a href="/report" target="_blank" rel="noopener">Report a problem</a><a href="${REPO}/blob/main/store/PRIVACY.md" target="_blank" rel="noopener">Privacy</a></footer>`,
   }).replace('<main>', '<main class="phone">');
 }
 export const PHONE = phonePage();
+
+/** A file /phone offers (its `file` name), or null. */
+export const phoneFile = (file) => [...PHONE_HARNESSES, ...PHONE_MODS].find((i) => i.file === file) || null;

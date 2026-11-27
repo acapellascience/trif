@@ -895,23 +895,7 @@ class Runs {
       this._emit(run, { kind: 'error', message: found.path && found.note ? found.note : adapter.missing });
       return this._finish(run, { code: null, signal: null });
     }
-    // An organization's settings that replace TRIF's limits, known before the agent starts (claude.js
-    // preflight: Claude Code's managed settings): stopped here, or with the user's consent, gone on.
-    if (adapter.preflight) {
-      let pre = null;
-      try { pre = adapter.preflight({}); } catch (e) { this.logger.warn(`agent run ${run.id}: couldn't check ${adapter.name}'s managed settings: ${e.message}`); }
-      for (const err of (pre && pre.errors) || []) this.logger.warn(`agent run ${run.id}: ${err}`);
-      if (pre && pre.breaks.length) {
-        const message = adapter.brokenMessage(pre);
-        this.logger.warn(`agent run ${run.id}: ${adapter.name}'s managed settings (${pre.sources.join(', ')}) ${pre.breaks.join('; ')}: stopped`);
-        this._emit(run, { kind: 'error', message });
-        run.agentDone = { ok: false, result: message };
-        return this._finish(run, { code: null, signal: null });
-      }
-      if (pre && pre.loosens.length && !this._withoutSandbox(run, { why: pre.loosens, message: adapter.withoutSandboxMessage(pre), from: pre.sources.join(', ') })) {
-        return this._finish(run, { code: null, signal: null });
-      }
-    }
+    if (!this._preflight(run)) return this._finish(run, { code: null, signal: null });
     // Adapters with something to settle first (codex-oss: the provider, its key, a local server; claude
     // and codex: a saved API key's proxy, agentkeys.js).
     if (adapter.prepare) {
@@ -1099,13 +1083,48 @@ class Runs {
   }
 
   /**
+   * An organization's settings that replace TRIF's limits, known before the agent starts (the adapter's
+   * preflight: claude.js, Claude Code's managed settings; codex.js and codex-oss.js, Codex's on this computer).
+   * True: the run goes on (none, or the user's consent). False: it was stopped here, with why (a `breaks`, a
+   * loosening one without consent, or a preflight that threw or gave no usable answer: TRIF can't tell what
+   * the agent would run under, so it fails closed).
+   */
+  _preflight(run) {
+    const { adapter } = run;
+    if (!adapter.preflight) return true;
+    const stop = (message) => {
+      this._emit(run, { kind: 'error', message });
+      run.agentDone = { ok: false, result: message };
+      return false;
+    };
+    const settingsName = adapter.settingsName || adapter.name;
+    const unchecked = (why) => {
+      this.logger.warn(`agent run ${run.id}: couldn't check ${adapter.name}'s managed settings: ${why}: stopped`);
+      return stop(`TRIF couldn't check your organization's ${settingsName} settings (${why}), so it stopped the run before ${adapter.name} started. ` +
+        `Try another agent, or work with ${adapter.name} in a terminal in ~/.trif.`);
+    };
+    let pre;
+    try { pre = adapter.preflight({}); } catch (e) { return unchecked(String((e && e.message) || e).replace(/\s+/g, ' ').trim().slice(0, 300) || 'no answer'); }
+    const lists = (x) => Array.isArray(x) && x.every((s) => typeof s === 'string');
+    if (!pre || typeof pre !== 'object' || !lists(pre.loosens) || !lists(pre.breaks)) return unchecked('no answer');
+    const sources = lists(pre.sources) ? pre.sources : [];
+    for (const err of lists(pre.errors) ? pre.errors : []) this.logger.warn(`agent run ${run.id}: ${err}`);
+    if (pre.breaks.length) {
+      this.logger.warn(`agent run ${run.id}: ${adapter.name}'s managed settings (${sources.join(', ')}) ${pre.breaks.join('; ')}: stopped`);
+      return stop(adapter.brokenMessage({ ...pre, sources }));
+    }
+    if (pre.loosens.length) return this._withoutSandbox(run, { why: pre.loosens, message: adapter.withoutSandboxMessage({ ...pre, sources }), from: sources.join(', '), machine: pre.machine === true });
+    return true;
+  }
+
+  /**
    * An organization's settings replace TRIF's sandbox for this run (`why`: what they do, as phrases;
    * `message`: why it stopped, for the chat and `trif agent run`). With the user's consent for this agent
    * (withoutsandbox.js, from the side panel only): go on, logged, with a `sandbox` event (the panel marks
    * the chat "no TRIF sandbox"), and return true. Without: stop the run (an `error` with reason
    * "sandbox": the panel's choice card) and return false.
    */
-  _withoutSandbox(run, { why = [], message, from = '' }) {
+  _withoutSandbox(run, { why = [], message, from = '', machine = false }) {
     let ok = false;
     // (never a run for a phone: the consent is for the side panel's chats, a click on this computer)
     try { ok = !run.remote && !!this.withoutSandbox.allowed(run.agent); } catch (e) { this.logger.warn(`agent run ${run.id}: couldn't read the consent to run without TRIF's sandbox: ${e.message}`); }
@@ -1119,7 +1138,8 @@ class Runs {
     }
     run.sandboxRefused = true;
     this.logger.warn(`agent run ${run.id}: ${run.adapter.name}'s organization settings replace TRIF's sandbox${from ? ` (${from})` : ''}: stopped`);
-    this._emit(run, { kind: 'error', reason: 'sandbox', agent: run.agent, name: run.adapter.name, settingsName, why, message });
+    // (`machine`: settings on this computer, which apply to every login: the card offers no personal login)
+    this._emit(run, { kind: 'error', reason: 'sandbox', agent: run.agent, name: run.adapter.name, settingsName, why, ...(machine ? { machine: true } : {}), message });
     run.agentDone = { ok: false, result: message };
     this._kill(run, 500);
     return false;

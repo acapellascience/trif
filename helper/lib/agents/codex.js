@@ -317,6 +317,21 @@ function orgMessages({ personal }) {
 }
 Object.assign(adapter, orgMessages({ personal: true }));
 
+// An organization's managed Codex settings on this computer (/etc/codex/requirements.toml and
+// managed_config.toml, the Mac's MDM profile: codex-managed.js) sit above the `-c` values that keep a run in
+// TRIF's profile, so before each run runs.js asks preflight, as for Claude Code (claude.js): there, the run
+// stops unless the user chose "Use Codex anyway"; one that can't be read, it stops. The open-model agent
+// (codex-oss.js) is the same Codex: the same check and messages.
+adapter.preflight = (opts) => require('./codex-managed').check(opts);
+const both = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] || '');
+// (no personal login here: files on the computer apply to every login)
+adapter.withoutSandboxMessage = (pre) =>
+  `Your organization's Codex settings ${both(pre.loosens)}, so TRIF stopped the run before Codex started. ` +
+  'To let Codex work under your company\'s settings instead, choose “Use Codex anyway” in TRIF\'s side panel. Another agent works with TRIF\'s sandbox.';
+adapter.brokenMessage = (pre) =>
+  `Your organization's Codex settings ${both(pre.breaks)}, so chats with Codex can't work in TRIF's side panel. ` +
+  'Try another agent, or work with Codex in a terminal in ~/.trif.';
+
 // Under the organization's profile: what the run's commands, edits and errors say, for withoutsandbox.js
 // blockedText (`trif` can't reach the helper, a write to sites/ refused).
 adapter.orgBlocked = (line) => {

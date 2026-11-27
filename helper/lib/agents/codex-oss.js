@@ -544,6 +544,11 @@ adapter.sandboxOverridden = codex.sandboxOverridden;
 adapter.orgBlocked = codex.orgBlocked;
 // (No "personal Codex login" in its messages: open models don't use one.)
 Object.assign(adapter, codex.orgMessages({ personal: false }));
+// And Codex's managed settings on this computer (codex-managed.js), checked before each run, as codex.js
+// (whose messages offer no personal login either).
+adapter.preflight = codex.preflight;
+adapter.withoutSandboxMessage = codex.withoutSandboxMessage;
+adapter.brokenMessage = codex.brokenMessage;
 
 /**
  * agent.openModel.removeKey / `--remove-key`: forget the stored provider's key. Resolves {account, removed}.

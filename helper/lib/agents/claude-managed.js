@@ -28,7 +28,8 @@
 //     deny rules for WebFetch and WebSearch beat an allow from any level;
 //   - sandbox.failIfUnavailable false on macOS, whose sandbox (Seatbelt) is always there;
 //   - settings that only restrict (allowManagedDomainsOnly, disableBypassPermissionsMode, deny rules,
-//     allowManagedHooksOnly) or that run the organization's own commands (hooks, apiKeyHelper).
+//     allowManagedHooksOnly) or that run the organization's own commands (hooks, apiKeyHelper; not
+//     policyHelper, whose program's answer becomes the settings: that loosens, since TRIF can't see it).
 
 const fs = require('fs');
 const os = require('os');
@@ -95,21 +96,22 @@ function sources({ dir = envVar('CLAUDE_MANAGED_DIR'), platform = process.platfo
   const base = test ? path.resolve(dir) : systemDir(platform);
   const out = [];
   const errors = [];
-  const take = (name, file, r) => {
+  // (`kind`: server, mdm (the Mac's profile) or file: a policyHelper runs only from mdm or file)
+  const take = (name, file, r, kind) => {
     if (!r) return;
     if (r.error) errors.push(r.error);
-    else out.push({ name, file, settings: r.value });
+    else out.push({ name, file, settings: r.value, kind });
   };
   // Server-managed settings, as cached.
   const remote = test ? path.join(base, REMOTE) : path.join(homedir, '.claude', REMOTE);
   const r = readJson(remote);
   // (The cache may hold the settings themselves or wrap them: either way, the settings.)
   if (r && r.value && isObject(r.value.settings)) r.value = r.value.settings;
-  take('server-managed settings', remote, r);
+  take('server-managed settings', remote, r, 'server');
   // MDM profile (macOS).
-  if (test) take('MDM profile', path.join(base, PLIST), readPlist(path.join(base, PLIST)));
+  if (test) take('MDM profile', path.join(base, PLIST), readPlist(path.join(base, PLIST)), 'mdm');
   else if (platform === 'darwin') {
-    for (const f of [path.join('/Library/Managed Preferences', user || '-', PLIST), path.join('/Library/Managed Preferences', PLIST)]) take('MDM profile', f, readPlist(f));
+    for (const f of [path.join('/Library/Managed Preferences', user || '-', PLIST), path.join('/Library/Managed Preferences', PLIST)]) take('MDM profile', f, readPlist(f), 'mdm');
   }
   // The files, merged.
   if (base) {
@@ -128,7 +130,7 @@ function sources({ dir = envVar('CLAUDE_MANAGED_DIR'), platform = process.platfo
       merged = merged ? merge(merged, x.value) : x.value;
       files.push(f);
     }
-    if (merged) out.push({ name: files.length > 1 ? 'managed settings files' : 'managed settings file', file: files.join(', '), settings: merged });
+    if (merged) out.push({ name: files.length > 1 ? 'managed settings files' : 'managed settings file', file: files.join(', '), settings: merged, kind: 'file' });
   }
   return { sources: out, errors };
 }
@@ -144,7 +146,7 @@ const firstWord = (cmd) => String(cmd).trim().replace(/(:\*|\s\*|\*)$/, '').spli
  * What one source's settings do to TRIF's runs: {loosens: [...], breaks: [...]}, each a short phrase
  * (docs/CODEX-ORG-STRINGS.md) that follows "Your organization's Claude Code settings …".
  */
-function effects(s, { platform = process.platform } = {}) {
+function effects(s, { platform = process.platform, kind = 'file' } = {}) {
   const loosens = [];
   const breaks = [];
   const sb = isObject(s.sandbox) ? s.sandbox : {};
@@ -171,6 +173,11 @@ function effects(s, { platform = process.platform } = {}) {
   if (allows.length) loosens.push(`allow ${allows.slice(0, 3).map((r) => `\`${r}\``).join(', ')}${allows.length > 3 ? ` and ${allows.length - 3} more` : ''} without asking`);
   if (list(perms.additionalDirectories).length) loosens.push('let Claude Code’s file tools into more folders');
   if (LOOSE_MODES.includes(perms.defaultMode)) loosens.push(`approve Claude Code’s actions by themselves (${perms.defaultMode} mode)`);
+  // A policyHelper: a program whose output becomes the session's managed settings (settings-reference
+  // #policyhelper, read 11-27), whatever this source says. TRIF can't know what it will answer. Claude Code runs
+  // it only from the MDM profile or a managed file, and drops an entry without a path (a bare string too).
+  const helper = isObject(s.policyHelper) && typeof s.policyHelper.path === 'string' && s.policyHelper.path.trim() ? s.policyHelper.path.trim() : '';
+  if (helper && (kind === 'mdm' || kind === 'file')) loosens.push(`come from a program (${helper}) whose answer TRIF can’t check`);
 
   if (s.allowManagedPermissionRulesOnly === true) breaks.push('ignore every permission rule but theirs, TRIF’s too, so Claude Code can’t run `trif` or write this site’s mods');
   if (perms.defaultMode === 'plan') breaks.push('keep Claude Code in plan mode, where it can’t write mods');
@@ -187,7 +194,7 @@ function check(opts = {}) {
   const loosens = new Set();
   const breaks = new Set();
   for (const src of found) {
-    const e = effects(src.settings, opts);
+    const e = effects(src.settings, { ...opts, kind: src.kind });
     for (const x of e.loosens) loosens.add(x);
     for (const x of e.breaks) breaks.add(x);
   }

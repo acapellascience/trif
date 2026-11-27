@@ -3727,6 +3727,8 @@ async function onAgentEvent(runId, event, relay = true) {
             role: 'sandbox', time, text: String(event.message ?? ''), agent: String(event.agent ?? run.agent ?? ''),
             name: String(event.name ?? ''), settingsName: String(event.settingsName ?? event.name ?? ''),
             why: Array.isArray(event.why) ? event.why.map(String).slice(0, 12) : [],
+            // (settings on this computer, for every login: the card offers no personal login, sidepanel.js)
+            ...(event.machine === true ? { machine: true } : {}),
             prompt: run.prompt ?? '', ...(run.merge ? { merge: run.merge } : {}),
           });
         } else push('error', event.message || 'Something went wrong.');

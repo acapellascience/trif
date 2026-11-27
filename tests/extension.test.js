@@ -1490,6 +1490,23 @@ test('background: a run that needs a login leaves one plain line in the chat, no
   } finally { bg.restore(); }
 });
 
+test('background: the choice card keeps `machine` (Codex\'s settings on this computer: no personal login offered)', async () => {
+  const bg = await loadBackground();
+  try {
+    const panel = bg.connectPanel();
+    const startP = panel.ask({ type: 'agent.start', site: 'x.com', tabId: 12, url: 'https://x.com/home', prompt: 'hide reposts', agent: 'codex' });
+    await answerNative(bg.native, 'agent.start', { runId: 'r1' });
+    await startP;
+    await settle(10);
+    const why = ['on this computer (/etc/codex/requirements.toml) can change Codex’s tools and sandbox, which TRIF can’t check'];
+    bg.native.emit({ type: 'agentEvent', runId: 'r1', event: { kind: 'error', reason: 'sandbox', agent: 'codex', name: 'Codex', settingsName: 'Codex', why, machine: true, message: 'M' } });
+    bg.native.emit({ type: 'agentEvent', runId: 'r1', event: { kind: 'done', ok: false, result: 'M', costUsd: null, changedFiles: [], sessionId: null, error: { kind: 'sandbox', agent: 'codex' } } });
+    await settle(30);
+    const card = bg.store['chat:x.com'].messages[1];
+    assert.deepStrictEqual([card.role, card.machine, card.why], ['sandbox', true, why]);
+  } finally { bg.restore(); }
+});
+
 test('background: an organization\'s settings instead of TRIF\'s sandbox: the choice card, the chip, and consent only from the panel page', async () => {
   const bg = await loadBackground();
   try {
@@ -1508,6 +1525,7 @@ test('background: an organization\'s settings instead of TRIF\'s sandbox: the ch
     assert.deepStrictEqual(chat.messages.map((m) => m.role), ['user', 'sandbox'], 'the card, and no error line besides');
     const card = chat.messages[1];
     assert.deepStrictEqual([card.agent, card.settingsName, card.prompt, card.answered], ['codex', 'Codex', 'hide reposts', undefined]);
+    assert.strictEqual(card.machine, undefined, 'Codex\'s own notice: not settings on this computer');
     assert.strictEqual(chat.run, null);
 
     // Not from a content script, nor another extension page, using the panel's port name: nothing reaches the helper.

@@ -4194,6 +4194,8 @@ test('a boxed or style mod\'s errors and logs are read from TRIF\'s world only; 
     page.logs = [{ mod: 'example.com/boxed', level: 'log', args: ['the page wrote this log'], time: Date.now() }];
     page.matched = { 'example.com/styler': true };
     await load();
+    // (a busy machine, the full suite two files at a time: the look after the load can take longer than load's wait)
+    await waitFor(() => cards().length >= 1, { timeout: 3000, message: 'a card' }).catch(() => {});
     assert.deepStrictEqual(cards(), ['example.com/free'], 'only the mod that runs in the page can fail there');
     const panel = bg.connectPanel();
     let st = (await panel.ask({ type: 'status' })).result;
@@ -4204,6 +4206,7 @@ test('a boxed or style mod\'s errors and logs are read from TRIF\'s world only; 
     box.logs = [{ mod: 'example.com/boxed', level: 'log', args: ['its own log'], time: Date.now() + 9 }];
     page.logs = [{ mod: 'example.com/boxed', level: 'log', args: ['the page wrote this one too'], time: Date.now() + 10 }];
     await load();
+    await waitFor(() => cards().length >= 2, { timeout: 3000, message: 'the boxed mod\'s card' }).catch(() => {});
     assert.deepStrictEqual(cards(), ['example.com/free', 'example.com/boxed']);
     st = (await panel.ask({ type: 'status' })).result;
     const b = st.mods.find((m) => m.id === 'example.com/boxed').broken;

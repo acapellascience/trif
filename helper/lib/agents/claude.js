@@ -415,7 +415,8 @@ const both = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and $
 adapter.withoutSandboxMessage = (pre) =>
   `Your organization's Claude Code settings ${both(pre.loosens)}, which replaces TRIF's sandbox, so TRIF stopped the run before Claude Code started. ` +
   'To let Claude Code work under your company\'s settings instead, choose “Use Claude Code anyway” in TRIF\'s side panel. ' +
-  'A personal Claude Code login, or another agent, works with TRIF\'s sandbox.';
+  // (settings on this computer, a managed file or the MDM profile, apply to every login: no personal login then)
+  (pre.machine ? 'Another agent works with TRIF\'s sandbox.' : 'A personal Claude Code login, or another agent, works with TRIF\'s sandbox.');
 adapter.brokenMessage = (pre) =>
   `Your organization's Claude Code settings ${both(pre.breaks)}, so chats with Claude Code can't work in TRIF's side panel. ` +
   'Try another agent, or work with Claude Code in a terminal in ~/.trif.';

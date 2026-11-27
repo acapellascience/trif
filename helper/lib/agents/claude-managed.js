@@ -186,19 +186,23 @@ function effects(s, { platform = process.platform, kind = 'file' } = {}) {
 }
 
 /**
- * Before a run: {loosens, breaks, sources, errors}, every source's effects together (no duplicates).
+ * Before a run: {loosens, breaks, sources, errors, machine}, every source's effects together (no duplicates).
  * `errors`: managed files that couldn't be read (Claude Code itself won't start with a broken one).
  */
 function check(opts = {}) {
   const { sources: found, errors } = sources(opts);
   const loosens = new Set();
   const breaks = new Set();
+  // (`machine`: a loosening source on this computer, a managed file or the MDM profile, which applies to every
+  // login, so the messages and the card offer no personal login; server-managed settings follow the login)
+  let machine = false;
   for (const src of found) {
     const e = effects(src.settings, { ...opts, kind: src.kind });
     for (const x of e.loosens) loosens.add(x);
     for (const x of e.breaks) breaks.add(x);
+    if (e.loosens.length && src.kind !== 'server') machine = true;
   }
-  return { loosens: [...loosens], breaks: [...breaks], sources: found.map((x) => x.file), errors };
+  return { loosens: [...loosens], breaks: [...breaks], sources: found.map((x) => x.file), errors, machine };
 }
 
 module.exports = { check, effects, sources, merge, systemDir, RUN_COMMANDS };

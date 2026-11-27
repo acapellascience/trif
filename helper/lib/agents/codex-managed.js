@@ -15,18 +15,22 @@
 //                          defaults, above everything) and requirements_toml_base64, base64 TOML. Codex reads
 //                          only forced (managed) values (CFPreferencesAppValueIsForced), which macOS keeps in
 //                          /Library/Managed Preferences/<user>/ and /Library/Managed Preferences/.
+//   config.toml            /etc/codex/ (system config, the Mac and Linux): below `-c` in Codex's precedence
+//                          (learn.chatgpt.com/docs/config-file/config-basic, "Configuration precedence"), and
+//                          not skipped by `--ignore-user-config` (only $CODEX_HOME's is), so what TRIF's `-c`
+//                          values don't override still applies: MCP servers (their tools run outside the
+//                          sandbox), plugins, tools, features beyond FEATURES_OFF. Asked about like the others.
 // Each is TOML, which TRIF doesn't parse (no package for it); so any of them with something in it beyond
 // comments counts as loosening: the run stops unless the user chose "Use Codex anyway" (withoutsandbox.js), as
 // for Claude Code's (claude-managed.js). One that's there but can't be read (or a profile that isn't a plist)
 // stops the run: TRIF can't see what it changes. Settings on the computer apply to every login, so the
 // messages and the card don't offer a personal Codex login (`machine`).
 //
-// Not on the computer: a ChatGPT workspace's cloud requirements. When they replace TRIF's profile, Codex says
-// so as it starts, and the run stops then (codex.js sandboxOverridden). /etc/codex/config.toml (system config)
-// is below `-c` and isn't read here.
+// Not on the computer: a ChatGPT workspace's cloud requirements and cloud config.toml. When the requirements
+// replace TRIF's profile, Codex says so as it starts, and the run stops then (codex.js sandboxOverridden).
 //
 // $TRIF_CODEX_MANAGED_DIR replaces every place with files of those names in that folder (requirements.toml,
-// managed_config.toml, com.openai.codex.plist): for tests, which never read the real ones.
+// managed_config.toml, config.toml, com.openai.codex.plist): for tests, which never read the real ones.
 
 const fs = require('fs');
 const os = require('os');
@@ -36,6 +40,7 @@ const { envVar } = require('../env');
 
 const REQUIREMENTS = 'requirements.toml';
 const LEGACY = 'managed_config.toml';
+const SYSTEM_CONFIG = 'config.toml';
 const SYSTEM_DIR = '/etc/codex';
 const PLIST = 'com.openai.codex.plist';
 const MDM_KEYS = ['config_toml_base64', 'requirements_toml_base64'];
@@ -48,13 +53,13 @@ function safeUser() {
 
 /** The TOML files Codex reads an organization's settings from on this computer. */
 function files({ dir = envVar('CODEX_MANAGED_DIR'), platform = process.platform, env = process.env, homedir = os.homedir() } = {}) {
-  if (dir) return [path.join(path.resolve(dir), REQUIREMENTS), path.join(path.resolve(dir), LEGACY)];
+  if (dir) return [REQUIREMENTS, LEGACY, SYSTEM_CONFIG].map((n) => path.join(path.resolve(dir), n));
   if (platform === 'win32') {
     const data = uniq([env.ProgramData, 'C:\\ProgramData']).map((d) => path.win32.join(d, 'OpenAI', 'Codex', REQUIREMENTS));
     const homes = uniq([env.CODEX_HOME, path.join(homedir, '.codex')]).map((d) => path.join(d, LEGACY));
     return [...data, ...homes];
   }
-  if (platform === 'darwin' || platform === 'linux') return [path.posix.join(SYSTEM_DIR, REQUIREMENTS), path.posix.join(SYSTEM_DIR, LEGACY)];
+  if (platform === 'darwin' || platform === 'linux') return [REQUIREMENTS, LEGACY, SYSTEM_CONFIG].map((n) => path.posix.join(SYSTEM_DIR, n));
   return [];
 }
 

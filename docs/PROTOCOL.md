@@ -1173,14 +1173,16 @@ codex.js `sandboxOverridden`, said as Codex starts), and Claude Code's managed s
 `managed-settings.d/*.json`, the MDM profile, the server-managed cache; a `policyHelper` there, a program
 whose output becomes the policy, counts as loosening; `$TRIF_CLAUDE_MANAGED_DIR` replaces them in tests), as
 do Codex's managed files on the computer, above TRIF's `-c` values (`agents/codex-managed.js`, read before
-each Codex and open-model run: `/etc/codex/requirements.toml`, `/etc/codex/managed_config.toml`, the Mac's
+each Codex and open-model run: `/etc/codex/requirements.toml`, `/etc/codex/managed_config.toml`, the system
+config `/etc/codex/config.toml` (below `-c`, but it can add MCP servers and tools), the Mac's
 MDM profile `com.openai.codex` keys `config_toml_base64` and `requirements_toml_base64`; TOML isn't parsed,
 so any with settings in it loosens, and one that can't be read stops the run; `$TRIF_CODEX_MANAGED_DIR`
 replaces them in tests). A check that throws or gives no usable answer stops the run too (runs.js
 `_preflight`: fails closed). Settings that only break runs (Claude Code's `allowManagedPermissionRulesOnly`,
 plan mode, `allowManagedReadPathsOnly`) stop the run with what they do. Settings that loosen TRIF's limits
 stop it with an `error` event `reason: "sandbox"` (and `done.error.kind: "sandbox"`; `machine: true` when
-they're Codex's files on the computer, which apply to every login, so the card offers no personal login)
+they're on the computer, Codex's files or Claude Code's managed file or MDM profile, which apply to every login,
+so the card offers no personal login)
 unless the user allowed that agent: the panel shows a card ("Your organization's Codex settings replace TRIF's sandbox.", **Stop** ·
 **Use Codex anyway**). "Use … anyway" sends `{type: "agent.withoutSandbox", agent, allow: true, site, card}`
 (background.js takes it from the panel page alone, `isPanelPage`), the helper keeps the consent in

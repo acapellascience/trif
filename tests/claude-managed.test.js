@@ -162,6 +162,31 @@ test('claude-managed: a policyHelper (a program computes the policy): asked, fro
   assert.match(claude.withoutSandboxMessage(check({ 'managed-settings.json': HELPER })), /^Your organization's Claude Code settings come from a program \(\/usr\/local\/bin\/claude-policy\) whose answer TRIF can’t check, which replaces TRIF's sandbox/);
 });
 
+// Settings on this computer (a managed file, a drop-in, the MDM profile) apply to every login, so a personal
+// Claude Code login doesn't get TRIF's sandbox back: `machine`, and the message and the card say only "Another
+// agent works with TRIF's sandbox." Server-managed settings follow the login: the personal login stays.
+test('claude-managed: `machine` for a managed file or the MDM profile, not for server-managed settings; the message follows', () => {
+  const OFF = { sandbox: { enabled: false } };
+  assert.equal(check({ 'managed-settings.json': OFF }).machine, true);
+  assert.equal(check({ 'managed-settings.d/20-off.json': OFF }).machine, true);
+  assert.equal(check({ 'remote-settings.json': OFF }).machine, false);
+  assert.equal(check({ 'remote-settings.json': OFF, 'managed-settings.json': { permissions: { allow: ['Bash'] } } }).machine, true);
+  // (a file that only breaks runs, or changes nothing, beside server-managed loosening: still the login's)
+  assert.equal(check({ 'remote-settings.json': OFF, 'managed-settings.json': { model: 'opus' } }).machine, false);
+  assert.equal(check({}).machine, false);
+  if (process.platform === 'darwin') {
+    const d = fixture({});
+    const plist = path.join(d, 'com.anthropic.claudecode.plist');
+    require('child_process').execFileSync('/usr/bin/plutil', ['-create', 'xml1', plist]);
+    require('child_process').execFileSync('/usr/bin/plutil', ['-insert', 'sandbox', '-json', JSON.stringify({ enabled: false }), plist]);
+    assert.equal(managed.check({ dir: d, platform: 'darwin' }).machine, true);
+  }
+  const pre = { loosens: ['turn Claude Code’s sandbox off'], breaks: [] };
+  assert.match(claude.withoutSandboxMessage({ ...pre, machine: true }), /in TRIF's side panel\. Another agent works with TRIF's sandbox\.$/);
+  assert.doesNotMatch(claude.withoutSandboxMessage({ ...pre, machine: true }), /personal/);
+  assert.match(claude.withoutSandboxMessage(pre), /A personal Claude Code login, or another agent, works with TRIF's sandbox\.$/);
+});
+
 // ---- through the helper, with a fake Claude Code
 
 function fakeClaude() {
@@ -213,6 +238,8 @@ test('helper: Claude Code under managed settings that loosen TRIF\'s limits: sto
   assert.equal(card.reason, 'sandbox');
   assert.equal(card.settingsName, 'Claude Code');
   assert.deepEqual(card.why, ['turn Claude Code’s sandbox off']);
+  assert.equal(card.machine, true, 'a managed file: every login\'s');
+  assert.doesNotMatch(card.message, /personal/);
   assert.equal(calls(), 0, 'Claude Code never started');
 
   assert.equal((await extRequest(ext, 'agent.withoutSandbox', { agent: 'claude', allow: true })).ok, true);

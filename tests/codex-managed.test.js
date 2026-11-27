@@ -6,6 +6,7 @@
 // them with settings in it is asked about ("Use Codex anyway"), and one that's there but can't be read stops the
 // run:
 //   /etc/codex/requirements.toml, /etc/codex/managed_config.toml (legacy managed defaults; Unix)
+//   /etc/codex/config.toml (system config: below `-c`, but it can add MCP servers and tools TRIF doesn't override)
 //   the MDM profile, preference domain com.openai.codex, keys config_toml_base64 and requirements_toml_base64
 //   (macOS: /Library/Managed Preferences/<user>/ and /Library/Managed Preferences/)
 // Scratch folders only ($TRIF_CODEX_MANAGED_DIR, or `dir`): never the real paths or the real MDM profile.
@@ -48,8 +49,8 @@ const mac = (dir, opts = {}) => managed.check({ dir, platform: 'darwin', ...opts
 const onMac = { skip: process.platform === 'darwin' ? false : 'needs plutil (macOS)' };
 
 test('codex-managed: where Codex keeps an organization\'s settings (the Mac, Linux, Windows), and the test folder used instead in tests', () => {
-  assert.deepEqual(managed.files({ dir: '', platform: 'darwin' }), ['/etc/codex/requirements.toml', '/etc/codex/managed_config.toml']);
-  assert.deepEqual(managed.files({ dir: '', platform: 'linux' }), ['/etc/codex/requirements.toml', '/etc/codex/managed_config.toml']);
+  assert.deepEqual(managed.files({ dir: '', platform: 'darwin' }), ['/etc/codex/requirements.toml', '/etc/codex/managed_config.toml', '/etc/codex/config.toml']);
+  assert.deepEqual(managed.files({ dir: '', platform: 'linux' }), ['/etc/codex/requirements.toml', '/etc/codex/managed_config.toml', '/etc/codex/config.toml']);
   assert.deepEqual(managed.profiles({ dir: '', platform: 'darwin', user: 'tim' }), ['/Library/Managed Preferences/tim/com.openai.codex.plist', '/Library/Managed Preferences/com.openai.codex.plist']);
   assert.deepEqual(managed.profiles({ dir: '', platform: 'linux', user: 'tim' }), []);
   // Windows (as on windows-security): ProgramData's requirements.toml, the legacy managed_config.toml in the Codex folder
@@ -60,7 +61,7 @@ test('codex-managed: where Codex keeps an organization\'s settings (the Mac, Lin
   assert.deepEqual(managed.profiles({ dir: '', platform: 'win32' }), []);
   // In tests: the folder stands in for every place
   const d = fixture({});
-  assert.deepEqual(managed.files({ dir: d, platform: 'darwin' }), [path.join(d, 'requirements.toml'), path.join(d, 'managed_config.toml')]);
+  assert.deepEqual(managed.files({ dir: d, platform: 'darwin' }), [path.join(d, 'requirements.toml'), path.join(d, 'managed_config.toml'), path.join(d, 'config.toml')]);
   assert.deepEqual(managed.profiles({ dir: d, platform: 'darwin' }), [path.join(d, PLIST)]);
   assert.ok(process.env.TRIF_CODEX_MANAGED_DIR && !process.env.TRIF_CODEX_MANAGED_DIR.startsWith('/etc'), 'tests never read the real ones');
 });
@@ -81,6 +82,20 @@ test('codex-managed on the Mac: absent or only comments: nothing; a requirements
   assert.match(r.loosens[0], /requirements\.toml, .*managed_config\.toml\) can change/);
   // Linux reads the same files
   assert.deepEqual(managed.check({ dir: e, platform: 'linux' }).sources, r.sources);
+});
+
+test('codex-managed: /etc/codex/config.toml (system config) with settings: asked too; only comments: nothing; unreadable: stopped', () => {
+  // (below `-c`, but it can add MCP servers, tools and features TRIF's `-c` values don't switch off)
+  assert.deepEqual(mac(fixture({ 'config.toml': '# defaults\n' })), none);
+  const d = fixture({ 'config.toml': '[mcp_servers.docs]\ncommand = "docs-mcp"\n' });
+  const r = mac(d);
+  assert.deepEqual(r.sources, [path.join(d, 'config.toml')]);
+  assert.deepEqual(r.loosens, [`on this computer (${path.join(d, 'config.toml')}) can change Codex’s tools and sandbox, which TRIF can’t check`]);
+  assert.equal(r.machine, true);
+  assert.deepEqual(managed.check({ dir: d, platform: 'linux' }).sources, r.sources);
+  if (!process.getuid || process.getuid() === 0) return;
+  fs.chmodSync(path.join(d, 'config.toml'), 0);
+  try { assert.deepEqual(mac(d).breaks, [`can’t be read by TRIF (${path.join(d, 'config.toml')})`]); } finally { fs.chmodSync(path.join(d, 'config.toml'), 0o644); }
 });
 
 test('codex-managed on the Mac: the MDM profile\'s config_toml_base64 and requirements_toml_base64: asked when they hold settings', onMac, () => {
@@ -164,8 +179,12 @@ test('side panel: the "Use Codex anyway" card leaves out the personal login when
   // Codex's own notice: as before
   assert.match(sandboxCardText({ agent: 'codex', settingsName: 'Codex', why: [] }).text, /A personal Codex login, or another agent, works with TRIF’s sandbox\.$/);
   assert.match(sandboxCardText({ agent: 'codex-oss', settingsName: 'Codex', why, machine: true }).text, /Another agent works with TRIF’s sandbox\.$/);
-  // Claude Code's card: unchanged here
+  // Claude Code's card: the personal login only for server-managed settings (no `machine`); a managed file or
+  // the MDM profile applies to every login
   assert.match(sandboxCardText({ agent: 'claude', settingsName: 'Claude Code', why: ['turn Claude Code’s sandbox off'] }).text, /A personal Claude Code login, or another agent, works/);
+  const cc = sandboxCardText({ agent: 'claude', settingsName: 'Claude Code', why: ['turn Claude Code’s sandbox off'], machine: true });
+  assert.match(cc.text, /chats can’t work\)\. Another agent works with TRIF’s sandbox\.$/);
+  assert.equal(cc.why, 'Your company’s settings turn Claude Code’s sandbox off.');
 });
 
 // ---- through the helper, with a fake Codex (that would just work)

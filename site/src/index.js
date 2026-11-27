@@ -256,8 +256,9 @@ export default {
     if (pathname === '/phone' || pathname === '/phone/') return html(PHONE);
     if (pathname === '/harnesses' || pathname === '/harnesses/') return new Response(null, { status: 302, headers: { Location: '/phone#harnesses', ...SECURITY_HEADERS, ...CACHE } });
     if (pathname.startsWith('/phone/files/')) {
-      const it = phoneFile(pathname.slice('/phone/files/'.length));
-      return it ? respond(it.text, 'text/javascript; charset=utf-8', 200, { ...CACHE, 'Content-Disposition': `attachment; filename="${it.file}"` }) : notFound();
+      const name = pathname.slice('/phone/files/'.length);
+      const it = phoneFile(name);
+      return it ? respond(it.body, it.type, 200, { ...CACHE, 'Content-Disposition': `attachment; filename="${name}"` }) : notFound();
     }
     if (pathname === '/clip' || pathname === '/clip/') return html(CLIP, 200, undefined, CLIP_PAGE);
     if (pathname === '/clip.js') return script(CLIP_JS);

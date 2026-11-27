@@ -6,7 +6,7 @@
 import { PHONE_APP_URL, phoneAppLink } from '../../extension/phoneapp.js';
 import { qrMatrix, qrPath } from '../../extension/qr.js';
 // /phone's harnesses and Tim's mods (site/phone/, built by site/build-phone.js).
-import { HARNESSES as PHONE_HARNESSES, MODS as PHONE_MODS } from './phone-files.js';
+import { HARNESSES as PHONE_HARNESSES, MODS as PHONE_MODS, PACKAGES as PHONE_PACKAGES } from './phone-files.js';
 
 // The colours: dark only, whatever the visitor's system is set to. The home page's mods (neon, the rave, the
 // robot's glow) are made for a dark page, and the demo's panel matches it (demo/panel.css).
@@ -373,7 +373,12 @@ export const WINDOWS_JS = `(() => {
 // a harness's is about 5,000 characters, more than any QR code holds, so the code opens the page on the phone, at
 // the item, and its button does the rest.)
 //
-// DRAFT (Tim's words, marked "DRAFT" where they are): the empty Tim's mods line, the line while there's no link yet.
+// Tim's mods come as packages (site/phone/packages.json): one site's set each, with one link for them all (the app's
+// v=2 package link), a code of /phone#<package> on a computer, a .zip of its files, and inside, folded, each mod with
+// its own link and file.
+//
+// DRAFT (Tim's words, marked "DRAFT" where they are): the packages' descriptions (packages.json), the Tim's mods line,
+// the empty line, the line while there's no link yet.
 // The rest (how to, labels, buttons) is functional copy; the lead, the beta lines and "With your computer" are the
 // planned page's (site-main's phone-app-site.patch); "Harness your chatbot into a TRIFbot" is the app's own setup line.
 const PHONE_STYLE = `
@@ -404,6 +409,14 @@ main.phone .tagline { color: var(--fg); font-weight: 600; margin: 0 0 6px; }
 .item .act { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .item .file { font-size: 14px; color: var(--muted); }
 .item .file a { overflow-wrap: anywhere; }
+.pack details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.pack summary { color: var(--accent); font-size: 15px; }
+.pack .mods { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 12px; }
+.pack .mods li { display: grid; gap: 2px; scroll-margin-top: 16px; }
+.pack .mods li b { color: var(--fg); }
+.pack .mods li span { font-size: 14px; }
+.pack .mods .links { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; }
+.pack .mods .links .add { font-weight: 600; }
 .empty { border: 1px dashed var(--line); border-radius: 12px; padding: 16px 20px; margin: 16px 0; }
 .note { color: var(--muted); font-size: 14px; }
 /* On a computer: the code, not Add to TRIF (a trif:// link opens nothing there). On a phone: the button, not the
@@ -435,8 +448,35 @@ function phoneItem(it) {
 </article>`;
 }
 
+/** One of Tim's packages: its link, code and zip, and its mods (`mods`: phone-files.js MODS), folded. */
+function phonePackage(p, mods) {
+  if (PHONE_IDS.has(p.id) || !/^[a-z0-9][a-z0-9-]*$/.test(p.id)) throw new Error(`/phone: ${p.id} can't be a package's id`);
+  const its = p.mods.map((id) => mods.find((m) => m.id === id) || (() => { throw new Error(`/phone: ${p.id}: no mod ${id}`); })());
+  const n = its.length;
+  return `
+<article class="item pack" id="${p.id}">
+  <h4>${esc(p.name)}</h4>
+  <p class="for">For <b>${esc(p.site)}</b> · ${n} mod${n === 1 ? '' : 's'}</p>
+  <!-- DRAFT (Tim's words): site/phone/packages.json -->
+  <p class="desc">${esc(p.description)}</p>
+  <div class="act">
+    <a class="btn add" href="${esc(p.link)}">Add all to TRIF</a>
+    <div class="phone-qr">${qrSvg(`${SITE}/phone#${p.id}`, `The code for ${p.name} on this page`)}<p>Scan with your phone's camera: this opens on your phone, at ${esc(p.name)}. Then tap Add all to TRIF.</p></div>
+    <span class="file"><a href="/phone/files/${esc(p.zipFile)}" download="${esc(p.zipFile)}">Download all (.zip)</a> (${n} files, ${KB(p.zipBytes)})</span>
+  </div>
+  <details>
+    <summary>The ${n} mod${n === 1 ? '' : 's'} in it</summary>
+    <ul class="mods">${its.map((m) => `
+      <li id="${m.id}"><b>${esc(m.name)}</b>${m.description ? `<span>${esc(m.description)}</span>` : ''}<span class="links"><a class="add" href="${esc(m.link)}">Add to TRIF</a><a href="/phone/files/${esc(m.file)}" download="${esc(m.file)}">Download</a></span></li>`).join('')}
+    </ul>
+  </details>
+</article>`;
+}
+
 /** The /phone page for the app's link `appUrl` (none yet: a line saying it's coming), and the items to add. */
-export function phonePage(appUrl = PHONE_APP_URL, { harnesses = PHONE_HARNESSES, mods = PHONE_MODS } = {}) {
+export function phonePage(appUrl = PHONE_APP_URL, { harnesses = PHONE_HARNESSES, mods = PHONE_MODS, packages = PHONE_PACKAGES } = {}) {
+  const packed = new Set(packages.flatMap((p) => p.mods));
+  const loose = mods.filter((m) => !packed.has(m.id));
   const url = phoneAppLink(appUrl);
   const get = url ? `
 <div class="phone-get">
@@ -471,16 +511,16 @@ export function phonePage(appUrl = PHONE_APP_URL, { harnesses = PHONE_HARNESSES,
 </div>
 <h3 id="mods">Tim's mods</h3>
 ${mods.length ? `<!-- DRAFT (Tim's words) -->
-<p>Mods Tim made for his own phone.</p>
-<div class="items">${mods.map(phoneItem).join('')}
+<p>The mods Tim made for his own phone, one package for each site. Add a whole package, or open it and pick.</p>
+<div class="items">${packages.map((p) => phonePackage(p, mods)).join('')}${loose.map(phoneItem).join('')}
 </div>` : `<!-- DRAFT (Tim's words): while site/phone/mods/ is empty -->
 <p class="empty">None here yet: Tim is picking which of his mods to share.</p>`}
 <h3 id="how">How adding works</h3>
 <ul>
-  <li><b>On your phone:</b> tap <b>Add to TRIF</b>. TRIF opens and shows what it is, what it can do and its code. Nothing is added until you say so.</li>
+  <li><b>On your phone:</b> tap <b>Add to TRIF</b>, or <b>Add all to TRIF</b> for a package. TRIF opens and shows what it is, what it can do and its code. Nothing is added until you say so.</li>
   <li><b>On a computer:</b> scan an item's code with your phone's camera. This page opens on your phone at that item; tap <b>Add to TRIF</b> there.</li>
-  <li><b>In TRIF's own browser:</b> tap <b>Download the file</b>. TRIF asks about it right away.</li>
-  <li><b>Or keep the file:</b> download it, then open it with TRIF (in Files, share it to TRIF), or AirDrop it to your phone.</li>
+  <li><b>In TRIF's own browser:</b> tap <b>Download the file</b> (or a package mod's <b>Download</b>). TRIF asks about it right away. A package's .zip is for Files.</li>
+  <li><b>Or keep the file:</b> download it (a .zip for a package), then open it with TRIF (in Files, share it to TRIF), or AirDrop it to your phone. Mods brought in this way start switched off.</li>
 </ul>
 <p class="note">Add to TRIF needs the app on your phone.</p>
 </section>`, {
@@ -490,5 +530,10 @@ ${mods.length ? `<!-- DRAFT (Tim's words) -->
 }
 export const PHONE = phonePage();
 
-/** A file /phone offers (its `file` name), or null. */
-export const phoneFile = (file) => [...PHONE_HARNESSES, ...PHONE_MODS].find((i) => i.file === file) || null;
+/** A file /phone offers, by its name: {body, type}, or null. A harness's or mod's .js, or a package's .zip. */
+export function phoneFile(file) {
+  const it = [...PHONE_HARNESSES, ...PHONE_MODS].find((i) => i.file === file);
+  if (it) return { body: it.text, type: 'text/javascript; charset=utf-8' };
+  const p = PHONE_PACKAGES.find((x) => x.zipFile === file);
+  return p ? { body: Uint8Array.from(atob(p.zip), (c) => c.charCodeAt(0)), type: 'application/zip' } : null;
+}

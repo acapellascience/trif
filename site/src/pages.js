@@ -1,6 +1,11 @@
 // The pages timsrobot.com serves. Plain HTML and a few small scripts (the report and waitlist forms', and the
 // home page's demo tab: demo.js); nothing loaded from anywhere else.
 
+// The phone app's link (TestFlight's public link) is the extension's own constant, so the release fills it in
+// once: while it is null the home page has no line for it and /phone isn't there (index.js).
+import { PHONE_APP_URL, phoneAppLink } from '../../extension/phoneapp.js';
+import { qrMatrix, qrPath } from '../../extension/qr.js';
+
 // The colours: dark only, whatever the visitor's system is set to. The home page's mods (neon, the rave, the
 // robot's glow) are made for a dark page, and the demo's panel matches it (demo/panel.css).
 export const TOKENS = `
@@ -188,13 +193,14 @@ html.demo-kb > :not(.demo-panel, head) { visibility: hidden !important; }
 `;
 
 /** The home page, with the demo's tab, and `head` and `tail` (the mods the demo switched on: demo.js). */
-export function homePage({ head = '', tail = '' } = {}) {
+export function homePage({ head = '', tail = '', appUrl = PHONE_APP_URL } = {}) {
   return page("Tim's Robot Internet Fixer", `
 <section class="hero">
   ${ROBOT_SVG}
   <h1>Tim's Robot Internet Fixer</h1>
   <p class="tagline">Fix any website with your own coding agent.</p>
-  <p class="small">Free and open source. In beta, for Mac.</p>
+  <p class="small">Free and open source. In beta, for Mac.</p>${phoneAppLink(appUrl) ? `
+  <p class="small phone-line">And for your phone: <a href="/phone">TRIF browser</a>, in beta on iPhone.</p>` : ''}
   <p class="links"><a class="btn" href="${REPO}#install" target="_blank" rel="noopener">Get it</a><a class="btn plain" href="${REPO}" target="_blank" rel="noopener">GitHub</a></p>
 </section>
 <section class="two">
@@ -220,6 +226,7 @@ export function homePage({ head = '', tail = '' } = {}) {
 }
 
 export const HOME = homePage();
+
 
 export const REPORT = page('Report a problem · TRIF', `
 <h1>Report a problem</h1>
@@ -356,3 +363,52 @@ export const WINDOWS_JS = `(() => {
   });
 })();
 `;
+
+// /phone: the phone app, and its link (a code beside it on a computer, drawn here from the same link: no script).
+const PHONE_STYLE = `
+main.phone { max-width: 720px; }
+.small { color: var(--muted); margin: 0; font-size: 14px; }
+footer { max-width: 720px; margin: 0 auto; padding: 22px 16px 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display: flex; gap: 18px; flex-wrap: wrap; }
+footer a { color: var(--muted); }
+.phone-get { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; margin: 22px 0 8px; }
+.phone-get .btn { display: inline-block; }
+.phone-qr { display: flex; gap: 14px; align-items: center; }
+.phone-qr svg { width: 132px; height: 132px; border-radius: 8px; flex: none; }
+.phone-qr p { margin: 0; color: var(--muted); max-width: 200px; }
+.phone-line a, main.phone a:not(.btn) { color: var(--accent); }
+main.phone h2 { font-size: 20px; margin: 32px 0 10px; }
+main.phone ul { padding-left: 18px; color: var(--muted); display: grid; gap: 6px; }
+main.phone p { color: var(--muted); }
+main.phone .lead { color: var(--fg); }
+/* (on a phone the code is no use: the button is the way) */
+@media (max-width: 720px), (pointer: coarse) { .phone-qr { display: none; } }
+`;
+function qrSvg(text) {
+  const { d, size } = qrPath(qrMatrix(text));
+  return `<svg viewBox="0 0 ${size} ${size}" role="img" aria-label="The code for the TRIF app" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+/** The /phone page for the app's link `appUrl`, or null when there is none (no page then). */
+export function phonePage(appUrl = PHONE_APP_URL) {
+  const url = phoneAppLink(appUrl);
+  if (!url) return null;
+  return page('TRIF on your phone · TRIF', `
+<h1>TRIF on your phone</h1>
+<p class="lead">TRIF browser is a full web browser for your phone with TRIF built in: tap the robot and fix the site you're on.</p>
+<div class="phone-get">
+  <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Get the beta</a>
+  <div class="phone-qr">${qrSvg(url)}<p>On your computer? Scan this with your iPhone's camera.</p></div>
+</div>
+<p class="small">Free, through Apple's TestFlight app. iPhone only for now.</p>
+<h2>What you need</h2>
+<ul>
+  <li>An iPhone with iOS 17 or newer</li>
+  <li>Apple's free TestFlight app (the link above takes you there first)</li>
+  <li>For your own mods: an account with Claude or ChatGPT, your own API key, or TRIF on your computer (0.4 or newer) with a coding agent. A small model that runs on the phone itself also works, for simpler changes.</li>
+</ul>
+<h2>With your computer</h2>
+<p>TRIF on your computer edits phone mods with the full toolkit and keeps them in step with your phone. In the side panel, click the phone button, then <b>Sync with phone</b>, and scan the code with your phone's camera. <a href="${REPO}/blob/main/docs/PHONE-GUIDE.md" target="_blank" rel="noopener">How it works</a></p>`, {
+    style: PHONE_STYLE,
+    after: `\n<footer><a href="/">Home</a><a href="${REPO}" target="_blank" rel="noopener">GitHub</a><a href="/report" target="_blank" rel="noopener">Report a problem</a><a href="${REPO}/blob/main/store/PRIVACY.md" target="_blank" rel="noopener">Privacy</a></footer>`,
+  }).replace('<main>', '<main class="phone">');
+}
+export const PHONE = phonePage();

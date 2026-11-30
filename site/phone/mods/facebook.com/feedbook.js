@@ -1,9 +1,10 @@
 // ==WebMod==
 // @name        FeedBook
+// @id 4f456d09-b618-4d7d-a211-937f85e742d9
 // @description Opens on your Friends feed, as FeedBook
 // @match       https://*.facebook.com/*
 // @run-at      document-start
-// @risk        1 taps Menu, Feeds and Friends for you whenever Facebook's Home shows up (the same messages your own taps send); opens Facebook's own post, notifications and Marketplace pages
+// @risk        1 taps Menu, Feeds and Friends for you whenever Facebook's Home shows up (the same messages your own taps send); opens Facebook's own post, notifications, Marketplace and search pages
 // ==/WebMod==
 // ==Style==
 // {
@@ -25,12 +26,13 @@
 //     "@keyframes trif-feedbook-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }",
 //     "#trif-feedbook-home { display: none; position: fixed; left: 2px; top: 1px; z-index: 2147483000; width: 42px; height: 42px; border: 0; border-radius: 50%; padding: 0; background: rgba(255,255,255,.92); align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }",
 //     "html.trif-notifs #trif-feedbook-home, html.trif-market #trif-feedbook-home { display: flex; }",
-//     "#trif-feedbook-home svg, #trif-feedbook-bell svg, #trif-feedbook-market svg { display: none !important; }",
-//     "#trif-feedbook-home::before, #trif-feedbook-bell::before, #trif-feedbook-market::before { content: ''; display: block; width: 26px; height: 26px; background: linear-gradient(180deg, #18afff 0%, #0062df 100%); -webkit-mask: var(--trif-icon) center / contain no-repeat; mask: var(--trif-icon) center / contain no-repeat; }",
+//     "#trif-feedbook-home svg, #trif-feedbook-bell svg, #trif-feedbook-market svg, #trif-feedbook-search svg { display: none !important; }",
+//     "#trif-feedbook-home::before, #trif-feedbook-bell::before, #trif-feedbook-market::before, #trif-feedbook-search::before { content: ''; display: block; width: 26px; height: 26px; background: linear-gradient(180deg, #18afff 0%, #0062df 100%); -webkit-mask: var(--trif-icon) center / contain no-repeat; mask: var(--trif-icon) center / contain no-repeat; }",
 //     "#trif-feedbook-home::before { width: 26px; height: 26px; background: #050505; }",
 //     "#trif-feedbook-home { --trif-icon: url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 5.69l5 4.5V18h-2v-6H9v6H7v-7.81l5-4.5M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z'/></svg>\"); }",
 //     "#trif-feedbook-bell { --trif-icon: url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2zm-2 1H8v-6c0-2.48 1.51-4.5 4-4.5s4 2.02 4 4.5v6z'/></svg>\"); }",
 //     "#trif-feedbook-market { --trif-icon: url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M20 4H4v2h16V4zm1 10v-2l-1-5H4l-1 5v2h1v6h10v-6h4v6h2v-6h1zm-9 4H6v-4h6v4z'/></svg>\"); }",
+//     "#trif-feedbook-search { --trif-icon: url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'/></svg>\"); }",
 //     "[data-trif-feedbook-back] { visibility: hidden !important; pointer-events: none !important; }",
 //     "#trif-feedbook-ui { display: none; }",
 //     "html.trif-feedbook #trif-feedbook-ui { display: block; }",
@@ -39,6 +41,11 @@
 //     "#trif-feedbook-post svg { width: 26px; height: 26px; }",
 //     "#trif-feedbook-bell { position: fixed; right: 8px; top: 10px; z-index: 2147483000; width: 36px; height: 36px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }",
 //     "#trif-feedbook-market { position: fixed; left: 8px; top: 10px; z-index: 2147483000; width: 36px; height: 36px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }",
+//     "#trif-feedbook-search { position: fixed; right: 40px; top: 10px; z-index: 2147483000; width: 36px; height: 36px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }",
+//     "#trif-feedbook-searchbar { display: none; position: fixed; left: 0; right: 0; top: 0; height: 56px; z-index: 2147483001; box-sizing: border-box; padding: 0 10px; gap: 8px; align-items: center; background: #fff; box-shadow: 0 1px 0 rgba(0,0,0,.08); }",
+//     "html.trif-feedbook-searching #trif-feedbook-searchbar { display: flex; }",
+//     "#trif-feedbook-searchbar input { flex: 1; min-width: 0; height: 38px; border: 0; border-radius: 19px; padding: 0 14px; background: #f0f2f5; color: #050505; font: 16px -apple-system, Helvetica, Arial, sans-serif; outline: none; -webkit-appearance: none; appearance: none; }",
+//     "#trif-feedbook-searchbar button { border: 0; padding: 8px 4px; background: transparent; color: #0866ff; font: 600 16px -apple-system, Helvetica, Arial, sans-serif; -webkit-tap-highlight-color: transparent; }",
 //     "#trif-feedbook-count { position: absolute; top: 0; right: 0; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: #e41e3f; color: #fff; font: 700 11px/18px -apple-system, Helvetica, Arial, sans-serif; text-align: center; }",
 //     "#trif-feedbook-count:empty { display: none; }"
 //   ],
@@ -62,7 +69,9 @@
 // - a bell, top right, opens /notifications/, with the count Facebook's Home tab bar showed when the
 //   page loaded (Home is drawn for a moment before the switch to Friends; the Feeds screen has no tab
 //   bar, so the count is as of the last load, not live);
-// - a shop, top left (where the hidden Back button was), opens Marketplace (/marketplace/).
+// - a shop, top left (where the hidden Back button was), opens Marketplace (/marketplace/);
+// - a magnifier, left of the bell, opens a search box over the header: what you type is searched on
+//   Facebook (/search/top/?q=…). Its text is 16px so iOS doesn't zoom the page when the box gets focus.
 // On the notifications page, and on Marketplace's main screen: no tab icons, a blue title, and a home
 // button in place of Facebook's Back that returns to FeedBook. (Marketplace's own inner screens, a
 // listing say, keep their Back button and tabs.)
@@ -401,9 +410,45 @@
     market.appendChild(icon(['M20 4H4v2h16V4zm1 10v-2l-1-5H4l-1 5v2h1v6h10v-6h4v6h2v-6h1zm-9 4H6v-4h6v4z'], '#050505'));
     market.addEventListener('click', () => { location.assign('/marketplace/'); });
 
+    // A magnifier, left of the bell: a search box over the header; what you type is searched on
+    // Facebook. (Drawn by CSS, in the bell's blue; this SVG is the fallback.)
+    const search = document.createElement('button');
+    search.id = 'trif-feedbook-search';
+    search.setAttribute('aria-label', 'Search Facebook');
+    search.appendChild(icon(['M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'], '#050505'));
+    const bar = document.createElement('form');
+    bar.id = 'trif-feedbook-searchbar';
+    bar.setAttribute('role', 'search');
+    const field = document.createElement('input');
+    field.type = 'search';
+    field.placeholder = 'Search Facebook';
+    field.setAttribute('enterkeyhint', 'search');
+    field.setAttribute('autocomplete', 'off');
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
+    bar.append(field, cancel);
+    const closeSearch = () => { field.blur(); document.documentElement.classList.remove('trif-feedbook-searching'); };
+    search.addEventListener('click', () => {
+      // Shown, then focused in the same tap, so iOS brings the keyboard up.
+      document.documentElement.classList.add('trif-feedbook-searching');
+      field.value = '';
+      field.focus();
+    });
+    cancel.addEventListener('click', closeSearch);
+    bar.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = field.value.trim();
+      if (!q) return;
+      closeSearch();
+      location.assign('/search/top/?q=' + encodeURIComponent(q));
+    });
+
     ui.appendChild(market);
+    ui.appendChild(search);
     ui.appendChild(bell);
     ui.appendChild(post);
+    ui.appendChild(bar);
     document.documentElement.appendChild(ui);
 
     // The home button on the notifications page and Marketplace: back to FeedBook (the page you came
@@ -511,6 +556,7 @@
       document.documentElement.classList.toggle('trif-notifs', onNotifs);
       document.documentElement.classList.toggle('trif-market', onMarket);
       document.documentElement.classList.toggle(CLASS, onFeeds);
+      if (!onFeeds) document.documentElement.classList.remove('trif-feedbook-searching');
       if (onFeeds) {
         build();
         const c = storedCount();

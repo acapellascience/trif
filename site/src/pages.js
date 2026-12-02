@@ -261,8 +261,9 @@ export const REPORT = page('Report a problem · TRIF', `
   </div>
   <div class="trap" aria-hidden="true"><label for="website">Website</label><input id="website" type="text" tabindex="-1" autocomplete="off"></div>
   <button id="send" type="submit">Send report</button>
-  <p id="status" class="note" role="status">The report goes to the TRIF developer and nowhere else. The details list
-    versions, setup checks, the site's mods and recent errors, without your name or full page addresses.</p>
+  <p id="status" class="note" role="status">The report goes to the TRIF developer and nowhere else. It doesn't ask
+    who you are: your email only if you add it, and your country and browser, as every website sees them. The details
+    list versions, recent errors and the sites involved, without your name or full page addresses.</p>
 </form>
 <div id="done" class="card done" hidden>
   <h2>Thanks, it's sent.</h2>
@@ -377,8 +378,9 @@ export const WINDOWS_JS = `(() => {
 // v=2 package link), a code of /phone#<package> on a computer, a .zip of its files, and inside, folded, each mod with
 // its own link and file.
 //
-// DRAFT (Tim's words, marked "DRAFT" where they are): the packages' descriptions (packages.json), the Tim's mods line,
-// the empty line, the line while there's no link yet.
+// DRAFT (Tim's words, marked "DRAFT" where they are): the packages' descriptions (packages.json) and the Tim's mods
+// line. The empty line and the line while there's no link yet: settled 12-02 (functional, Claude; Tim delegated), as
+// is "Harness your chatbot into a TRIFbot." here (the app's line, as a sentence).
 // The rest (how to, labels, buttons) is functional copy; the lead, the beta lines and "With your computer" are the
 // planned page's (site-main's phone-app-site.patch); "Harness your chatbot into a TRIFbot" is the app's own setup line.
 const PHONE_STYLE = `
@@ -484,7 +486,6 @@ export function phonePage(appUrl = PHONE_APP_URL, { harnesses = PHONE_HARNESSES,
   <div class="phone-qr">${qrSvg(url, 'The code for the TRIF app')}<p>On your computer? Scan this with your iPhone's camera.</p></div>
 </div>
 <p class="small">Free, through Apple's TestFlight app. iPhone only for now.</p>` : `
-<!-- DRAFT (Tim's words): while there's no public link -->
 <p class="small">The public beta's link is coming soon. iPhone only for now.</p>`;
   return page('TRIF on your phone · TRIF', `
 <h1>TRIF on your phone</h1>
@@ -513,8 +514,7 @@ export function phonePage(appUrl = PHONE_APP_URL, { harnesses = PHONE_HARNESSES,
 ${mods.length ? `<!-- DRAFT (Tim's words) -->
 <p>The mods Tim made for his own phone, one package for each site. Add a whole package, or open it and pick.</p>
 <div class="items">${packages.map((p) => phonePackage(p, mods)).join('')}${loose.map(phoneItem).join('')}
-</div>` : `<!-- DRAFT (Tim's words): while site/phone/mods/ is empty -->
-<p class="empty">None here yet: Tim is picking which of his mods to share.</p>`}
+</div>` : `<p class="empty">None here yet: Tim is picking which of his mods to share.</p>`}
 <h3 id="how">How adding works</h3>
 <ul>
   <li><b>On your phone:</b> tap <b>Add to TRIF</b>, or <b>Add all to TRIF</b> for a package. TRIF opens and shows what it is, what it can do and its code. Nothing is added until you say so.</li>

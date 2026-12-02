@@ -257,8 +257,9 @@ export const REPORT = page('Report a problem · TRIF', `
   </div>
   <div class="trap" aria-hidden="true"><label for="website">Website</label><input id="website" type="text" tabindex="-1" autocomplete="off"></div>
   <button id="send" type="submit">Send report</button>
-  <p id="status" class="note" role="status">The report goes to the TRIF developer and nowhere else. The details list
-    versions, setup checks, the site's mods and recent errors, without your name or full page addresses.</p>
+  <p id="status" class="note" role="status">The report goes to the TRIF developer and nowhere else. It doesn't ask
+    who you are: your email only if you add it, and your country and browser, as every website sees them. The details
+    list versions, recent errors and the sites involved, without your name or full page addresses.</p>
 </form>
 <div id="done" class="card done" hidden>
   <h2>Thanks, it's sent.</h2>

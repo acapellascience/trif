@@ -53,7 +53,7 @@ You can leave the app while it works. The Mac carries on, and the result is wait
 Sync is on as soon as a phone is connected. On the Mac, the switch is in Settings under Connect a phone: **Keep phone mods the same here and on connected phones**.
 
 1. On the Mac, open the same site in Chrome.
-2. In the TRIF side panel, click **Edit for mobile**. The tab moves into a phone-sized window, and the site thinks it's on an iPhone.
+2. In the TRIF side panel, click the phone button, then **Switch to phone view**. The tab moves into a phone-sized window, and the site thinks it's on an iPhone.
 3. The panel now lists your **phone mods**, including the ones you made on the iPhone. Chat with TRIF as usual. Here you can see the page full-size, run tests and go as deep as you like.
 4. When you're done, click **Back to desktop**.
 

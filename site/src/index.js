@@ -6,14 +6,14 @@
 // extension's side panel files (/demo/ext/…, from the ASSETS binding's ext/: wrangler.toml, stage-assets.js),
 // the demo's scripts and its mods. And the notes (notes.js): /notes/<slug>, Tim's posts from X, with their
 // pictures and videos (/notes/<slug>/<file>, from the ASSETS binding). And /privacy, the privacy policy (from
-// store/PRIVACY.md: build-pages.js). The side panel may be framed by this
+// store/PRIVACY.md: build-pages.js), /support, and /chrome (the Web Store listing: pages.js CHROME_INSTALL). The side panel may be framed by this
 // site only; everything else by nothing.
 //
 // It also answers for webmods.dev, TRIF's address before 0.2.0 (when it was called WebMods), sending
 // everything there to the same path on timsrobot.com: older installs open webmods.dev/report#r=… (a
 // browser keeps the # part across the redirect).
 
-import { REPORT, REPORT_JS, WINDOWS, WINDOWS_JS, windowsPage, PRIVACY } from './pages.js';
+import { REPORT, REPORT_JS, WINDOWS, WINDOWS_JS, windowsPage, PRIVACY, SUPPORT, CHROME_INSTALL } from './pages.js';
 import { FAVICON_SVG } from './favicon.js';
 import { LIMITS, ReportError, parseReport, parseSignup, reportEmail, signupEmail } from './report.js';
 import { DEMO_FILES, EXTENSION_FILES, homeWith, modScript, pageWith, panelHtml, typeFor } from './demo.js';
@@ -261,8 +261,11 @@ export default {
     if (pathname === '/windows' || pathname === '/windows/') return html(pageWith(WINDOWS, searchParams.get('mods')), 200, undefined, FORM_PAGE);
     if (pathname === '/windows.js') return script(WINDOWS_JS);
     // The privacy policy (pages.js PRIVACY, from store/PRIVACY.md): what the Chrome Web Store listing and the
-    // phone app's TestFlight page link to.
+    // phone app's TestFlight page link to. /support too, and /chrome, the README's install link (to the listing
+    // once it's public: pages.js CHROME_INSTALL).
     if (pathname === '/privacy' || pathname === '/privacy/') return html(pageWith(PRIVACY, searchParams.get('mods')));
+    if (pathname === '/support' || pathname === '/support/') return html(pageWith(SUPPORT, searchParams.get('mods')));
+    if (pathname === '/chrome' || pathname === '/chrome/') return new Response(null, { status: 302, headers: { Location: CHROME_INSTALL, 'Cache-Control': 'public, max-age=300' } });
     if (pathname === '/clip' || pathname === '/clip/') return html(CLIP, 200, undefined, CLIP_PAGE);
     if (pathname === '/clip.js') return script(CLIP_JS);
     // The icons and the link preview card (pages.js HEAD_TAGS).

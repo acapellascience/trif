@@ -4,9 +4,13 @@
 //
 // - The privacy policy (/privacy) is store/PRIVACY.md, the one copy, as HTML: the Chrome Web Store listing
 //   and the phone app's TestFlight page link to it, so it must say what the code does (store/REVIEW_RISKS.md).
+// - The Chrome Web Store listing's address (/chrome redirects there, the home page's button, /support), from
+//   helper/lib/paths.js: null until the listing is public (STORE_LISTED), and then those point at the
+//   README's Load unpacked steps instead.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -87,16 +91,23 @@ export function markdownToHtml(md) {
   return html.join('\n');
 }
 
+/** The listing's address, from helper/lib/paths.js (null until it's public). */
+export function storeUrl() {
+  const require = createRequire(import.meta.url);
+  return require('../helper/lib/paths.js').storeListingUrl();
+}
+
 export function pagesModule() {
   const md = fs.readFileSync(PRIVACY_MD, 'utf8');
   // (the title is the page's own: the policy's "# …" line becomes the page's h1 there)
   const [, title = 'TRIF privacy policy'] = /^#\s+(.*)$/m.exec(md) || [];
   const body = md.replace(/^#\s+.*\n/m, '');
   const updated = /^Last updated:\s*(.*)$/m.exec(md)?.[1] || '';
-  return `// Made by node site/build-pages.js (via site/build-demo.js) from store/PRIVACY.md. Don't edit.
+  return `// Made by node site/build-pages.js (via site/build-demo.js) from store/PRIVACY.md and helper/lib/paths.js. Don't edit.
 export const PRIVACY_TITLE = ${JSON.stringify(title)};
 export const PRIVACY_UPDATED = ${JSON.stringify(updated)};
 export const PRIVACY_HTML = ${JSON.stringify(markdownToHtml(body.replace(/^Last updated:.*\n/m, '')))};
+export const STORE_URL = ${JSON.stringify(storeUrl())};
 `;
 }
 

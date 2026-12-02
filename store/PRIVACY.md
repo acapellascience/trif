@@ -42,6 +42,8 @@ from your agent's own traffic (below), the only network traffic TRIF causes is:
   says otherwise); a free mod can do whatever the page could, and TRIF asks before running a new or changed
   one whose code it finds can send or act. Tim's mods (below) only load things from the site they're on:
   Profile Styler, for one, loads people's profile pictures again from X's own image server.
+- **The phone link, only if you pair a phone.** While a phone is paired, the helper talks to it over
+  your local network, encrypted; see "TRIF on your computer (the phone link)" below.
 - **Problem reports, only when you send one.** "Report a problem" opens the report form at
   timsrobot.com/report with details from TRIF filled in: version numbers, setup checks, the mods for
   the site you're on, and recent errors, with your name, email addresses and full page addresses removed.
@@ -219,9 +221,12 @@ under Apple's terms, with whatever TestFlight adds (your email and device detail
 
 ## Sharing and sale
 
-The TRIF developer receives nothing except the problem reports you choose to send, and doesn't share
-or sell them. Data reaches a third party (your AI provider) only when you send a request through your
-own agent, and only for the purpose you asked for. Reports pass through Cloudflare, which hosts the
+The TRIF developer receives nothing except what you choose to send (problem reports, the Windows
+waitlist, and feedback from the phone app's beta through TestFlight), and doesn't share or sell it. Data
+reaches a third party only when you ask, and only for the purpose you asked for: your AI provider, when
+you send a request through your own agent; and, in the phone app, the services described in "The TRIF
+browser app (phone)" above (a chatbot's website, an AI service with your own key, Google for what you
+search, Hugging Face for the model download). Reports pass through Cloudflare, which hosts the
 report form and delivers its email. It isn't used for advertising, profiling, or creditworthiness or lending.
 
 ## The website
@@ -240,7 +245,8 @@ deleted. The form counts signups from your IP address the same way the report fo
 
 ## Keeping and deleting your data
 
-Everything stays on your computer until you delete it:
+On your computer, everything stays until you delete it (the phone app's part is under "The TRIF browser
+app (phone)" above):
 
 - **Chat history:** use "New chat" in the side panel to clear a site's conversation.
 - **Mods:** switch them off in the side panel, or delete the files in `~/.trif/sites/` (earlier versions

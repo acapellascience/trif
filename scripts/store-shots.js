@@ -290,6 +290,8 @@ async function main() {
     await d.colorScheme(control, 'dark');
     await d.eval(control, 'async () => { location.reload(); }').catch(() => {});
     await sleep(2500);
+    // (no version line: before a release it names the last one, and Chrome for Testing's build number)
+    await d.eval(control, 'async () => { const f = document.querySelector("#footer"); if (f) f.style.visibility = "hidden"; }').catch(() => {});
     await d.screenshot(control, path.join(OUT, 'screenshot-4-setup.png'));
     console.log(`wrote ${path.relative(REPO, path.join(OUT, 'screenshot-4-setup.png'))}`);
 

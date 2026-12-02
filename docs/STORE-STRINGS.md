@@ -72,7 +72,7 @@ Setup's wait line: old `Waiting for Chrome: drag the folder onto chrome://extens
 | The extension line | `extension v0.3.1 on Chrome 142 (from the Chrome Web Store)` / `(loaded unpacked)` / `(loaded unpacked, a test build)` added |
 | Install fix (helper not running), once listed | install the TRIF extension and turn it on at chrome://extensions/?id=… (from the Chrome Web Store, <url> (or Load unpacked from <folder>; its ID must be …)) |
 | warn: installed twice | TRIF is installed twice in this Chrome profile: from the Chrome Web Store and loaded unpacked (the unpacked one leaves the sites the Web Store's runs mods on to it) · fix: turn your sites on in the Web Store's TRIF (its side panel), then remove the unpacked one: open chrome://extensions/?id=… and click Remove |
-| warn: both connected, neither knows (an unpacked one older than 0.3.1) | Chrome has the unpacked TRIF (v…) and the Web Store's (v…) connected: if they're in the same profile, both run your mods · fix: remove the unpacked one in that profile: open chrome://extensions/?id=… and click Remove (turn your sites on in the Web Store's TRIF first) |
+| warn: both connected, neither knows (an unpacked one older than 0.4.0) | Chrome has the unpacked TRIF (v…) and the Web Store's (v…) connected: if they're in the same profile, both run your mods · fix: remove the unpacked one in that profile: open chrome://extensions/?id=… and click Remove (turn your sites on in the Web Store's TRIF first) |
 | info: store extension behind | the extension is v0.3.1 and the helper v0.3.2: Chrome updates the extension from the Chrome Web Store by itself, usually within a day or two of a release · fix: until it does, anything new in this release that needs the new extension waits (the helper's side works with the older one) |
 | Mods too big for the extension, store | wait for Chrome to update TRIF from the Chrome Web Store (it does by itself, usually within a day or two of a release) |
 | "Allow User Scripts" off / `trif status` | now opens the connected extension's own chrome://extensions page (the store's ID when it's the store's) |
@@ -115,3 +115,30 @@ site given in Chrome's settings); allowed.json and boxed mods' powers in Setting
 All of `CHROMEWEBSTORE.md`'s Description, single purpose, permission justifications and test instructions
 (new, for 0.3.x), in the old listing's voice. The images in `store/images/` (made-up site "The Daily Example",
 a sample chat).
+
+## 0.4.0 (merged into release-0.4.0, 2026-12-02): the listing's facts brought up to 0.4.0, DRAFT
+
+The store work now ships in 0.4.0 (there's no store 0.3.1). These `CHROMEWEBSTORE.md` changes are facts 0.4.0
+changed, but they change what the listing says, so they wait for Tim. Old → new.
+
+Description:
+
+| Where | Old | New |
+|---|---|---|
+| WHAT YOU NEED, the helper | …talks to: run "npx timsrobot setup" in a terminal (it needs Node 18 or newer). It talks… | …talks to. In a terminal: curl -fsSL https://timsrobot.com/install.sh \| sh (no Node.js needed; with Node 18 or newer, "npx timsrobot setup" works too). It talks… |
+| HOW TO USE 1 | Add TRIF to Chrome, then run "npx timsrobot setup" in a terminal. | Add TRIF to Chrome, then install the helper in a terminal: curl -fsSL https://timsrobot.com/install.sh \| sh |
+| PRIVACY | The extension talks only to the helper on your own computer. | The extension talks only to the helper on your own computer, and, for a boxed mod you allowed to load data, to the addresses that mod lists. |
+| PRIVACY | The helper checks GitHub once a day for TRIF updates. | The helper checks GitHub once a day for TRIF updates and fixes to Tim's mods. **If you pair a phone, the helper talks to it over your local network, encrypted. The microphone button uses Chrome's own speech recognition.** |
+| PERMISSIONS, "Block content on any page" | only blocking, never reading. A tab your agent ran code in… | never reading. A tab your agent ran code in can't post, send or save as you until it reloads. **In phone view, the sites in that tab are told it's a phone, so they show their phone pages.** |
+| Last line | New in 0.3: three kinds of mods (style, boxed, free); … export and import. | New in 0.4: TRIF on your phone (an iPhone app in beta) and sync with phone; phone view, to make a site's phone mods on your computer; no Node.js needed to install; a better chat box (paste screenshots and files, talk instead of typing, send more while your agent works); edit a mod's code in the panel. (From the CHANGELOG's 0.4.0 summary, itself awaiting Tim.) |
+
+Reviewer-only fields (the reviewer reads them; changed because 0.4.0's code changed):
+
+| Field | Change |
+|---|---|
+| nativeMessaging | "The extension makes no network requests itself." → "The extension's only network requests of its own are for a boxed mod the user allowed to load data: read-only GETs, without cookies, to the addresses that mod's header lists." |
+| activeTab | adds "or presses TRIF's keyboard shortcut there ("Let TRIF see this tab")" and "and a message the user sends from the side panel can include a screenshot of it" |
+| declarativeNetRequest | "Used only to block requests, never to read or redirect them." → two numbered uses, both one tab's session rules: 1) the tab lock's blocking (as before), 2) phone view's User-Agent and client hints, only where TRIF has access |
+| Remote code | "…and makes no network requests." → its only requests are boxed mods' data loads, data never run as code; Tim's mods: adds "Fixes to them between TRIF releases also come through the helper, from a feed signed with TRIF's release key (never a new mod, and never over a copy the user changed)." |
+| Data usage, Personal communications (why) | adds dictation and pasted files |
+| Test instructions | opening line drops "Node.js 18 or newer"; step 1 gives `curl -fsSL https://timsrobot.com/install.sh \| sh` first, `npx timsrobot setup` as the Node way |

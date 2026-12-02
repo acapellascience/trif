@@ -1,13 +1,14 @@
 # Chrome Web Store listing: Tim's Robot Internet Fixer
 
-> Last updated: 2026-11-15 · For version 0.3.x (manifest 0.3.0; the first upload will be 0.3.1, the release
-> with the store ID in it) · Visibility: **Public**
+> Last updated: 2026-12-02 · For version 0.4.0 (the first public submission: 0.4.0 is the release with the store
+> ID in it; see "Order of steps") · Visibility: **Public**
 >
 > **The one copy-paste source for the Developer Dashboard.** Every block below is a dashboard field, in the
 > dashboard's order. `store/REVIEW_RISKS.md` is the reasoning behind the answers (what review may object to,
 > and what to do if it does); `store/PRIVACY.md` is the privacy policy (published at
 > https://timsrobot.com/privacy from that file); `store/images/` has the screenshots and promo tile.
-> Words people see here are Tim's to approve: docs/STORE-STRINGS.md lists them, old → new.
+> Words people see here are Tim's to approve: docs/STORE-STRINGS.md lists them, old → new. **DRAFT** marks what
+> changed for 0.4.0 and still waits for Tim (STORE-STRINGS.md "0.4.0").
 
 The package: `node scripts/build-extension.js` writes `dist/trif-extension-<version>.zip` (no `key`, so the
 store gives it its own ID). The release's `trif-chrome-<version>.zip` is the same and also fine to upload.
@@ -35,6 +36,10 @@ Customize any website with mods written by your coding agent.
 
 **Description** (plain text: the store strips markdown)
 
+> **DRAFT (0.4.0), awaiting Tim:** in WHAT YOU NEED the helper line, HOW TO USE step 1, three sentences added to
+> PRIVACY, the "Block content on any page" line in PERMISSIONS, and the last line ("New in 0.4…"). The rest is
+> the 0.3.x text, still true of 0.4.0. (Old → new: docs/STORE-STRINGS.md "0.4.0".)
+
 ```
 Tim's Robot Internet Fixer (TRIF) lets you change how any website looks and works by asking your own coding agent. Open TRIF's side panel on a site, say what you want ("hide the trending sidebar", "only show people I follow", "make the text bigger"), and your agent writes a small mod for that site. TRIF runs it every time the site loads, so the change sticks, even when the agent isn't running.
 
@@ -53,33 +58,33 @@ FEATURES
 
 WHAT YOU NEED
 • A Mac or Linux computer (Windows isn't supported yet), with Chrome 138 or newer.
-• The free TRIF helper, a small program on your computer that the extension talks to: run "npx timsrobot setup" in a terminal (it needs Node 18 or newer). It talks to your coding agent and reads your mods folder.
+• The free TRIF helper, a small program on your computer that the extension talks to. In a terminal: curl -fsSL https://timsrobot.com/install.sh | sh (no Node.js needed; with Node 18 or newer, "npx timsrobot setup" works too). It talks to your coding agent and reads your mods folder.
 • A coding agent (Claude Code or Codex), unless you use Robotless mode.
 • Chrome's "Allow User Scripts" switch turned on for TRIF. The setup page that opens after you install walks you through it.
 
 HOW TO USE
-1. Add TRIF to Chrome, then run "npx timsrobot setup" in a terminal.
+1. Add TRIF to Chrome, then install the helper in a terminal: curl -fsSL https://timsrobot.com/install.sh | sh
 2. On the setup page that opens, turn on "Allow User Scripts", and pick any of Tim's mods you want.
 3. Go to a website, click the TRIF icon to open the side panel, and click "Fix <site>". Chrome asks to let TRIF on that site.
 4. Say what you want changed. Your agent writes the mod and reloads the page to show it.
 5. Don't like it? Ask for a tweak, switch the mod off, or undo the change.
 
 PRIVACY
-TRIF collects nothing. The extension talks only to the helper on your own computer. When you ask your agent for a change, it can read the page you're on (its text, address and screenshots) and sends what it needs to its own AI provider (Anthropic, OpenAI, or the open-model provider you chose; nobody, for a model on your computer), under that provider's terms, as it does whenever you use it. Chats and settings stay on your computer. The only thing that reaches the developer is a problem report, when you fill in the report form and press Send. The helper checks GitHub once a day for TRIF updates. Full policy: https://timsrobot.com/privacy
+TRIF collects nothing. The extension talks only to the helper on your own computer, and, for a boxed mod you allowed to load data, to the addresses that mod lists. When you ask your agent for a change, it can read the page you're on (its text, address and screenshots) and sends what it needs to its own AI provider (Anthropic, OpenAI, or the open-model provider you chose; nobody, for a model on your computer), under that provider's terms, as it does whenever you use it. Chats and settings stay on your computer. The only thing that reaches the developer is a problem report, when you fill in the report form and press Send. The helper checks GitHub once a day for TRIF updates and fixes to Tim's mods. If you pair a phone, the helper talks to it over your local network, encrypted. The microphone button uses Chrome's own speech recognition. Full policy: https://timsrobot.com/privacy
 
 PERMISSIONS
 • Websites: none when you install it. TRIF asks Chrome for one site at a time when you turn it on there; "Disconnect" gives a site back, and you can take access back in Chrome's settings.
 • "Communicate with cooperating native applications": the TRIF helper on your computer. It talks to nothing else.
 • "Read your browsing history": the side panel shows the mods and chat for the site in the current tab, and your agent finds the tab you mean by its address.
-• "Block content on any page": only blocking, never reading. A tab your agent ran code in can't post, send or save as you until it reloads.
+• "Block content on any page": never reading. A tab your agent ran code in can't post, send or save as you until it reloads. In phone view, the sites in that tab are told it's a phone, so they show their phone pages.
 
 SUPPORT
 https://timsrobot.com/support · Report a problem from the side panel, or email reports@timsrobot.com. Source code: https://github.com/acapellascience/trif
 
-New in 0.3: three kinds of mods (style, boxed, free); TRIF asks for each site, and sensitive sites start blocked; safer agents; mods from outside your chat start off; every mod's code and history, with Restore; export and import.
+New in 0.4: TRIF on your phone (an iPhone app in beta) and sync with phone; phone view, to make a site's phone mods on your computer; no Node.js needed to install; a better chat box (paste screenshots and files, talk instead of typing, send more while your agent works); edit a mod's code in the panel.
 ```
 
-(About 4,300 characters; the limit is 16,000. Claude Code and Codex are named as compatible agents,
+(About 5,300 characters; the limit is 16,000. Claude Code and Codex are named as compatible agents,
 nominative use, as before; no other company's name or logo is in the name, icon or images.)
 
 **Category:** Developer Tools. (Productivity also fits; Developer Tools sets the right expectation: a terminal
@@ -113,7 +118,9 @@ TRIF runs site customizations ("mods") that the user's own coding agent writes o
 
 ### Permission justifications
 
-One field per permission, every one in `extension/manifest.json`.
+One field per permission, every one in `extension/manifest.json` (0.4.0's nine: the same as 0.3.x; the manifest's new
+`commands` entry, TRIF's keyboard shortcut, isn't a permission). **DRAFT (0.4.0)**: the nativeMessaging,
+activeTab and declarativeNetRequest fields changed to say what 0.4.0 does (old → new: docs/STORE-STRINGS.md).
 
 **userScripts**
 ```
@@ -137,7 +144,7 @@ The side panel follows the active tab: it has to know which site the current tab
 
 **nativeMessaging**
 ```
-The extension's only connection is to the TRIF helper, a program the user installs on their own computer (native host "com.webmods.helper"). The helper reads the user's mods folder and sends the mods to the extension, starts the user's own coding agent when the user sends a message in the side panel, and relays the agent's page commands (read the page's text, reload, take a screenshot, run code in TRIF's sandbox) to the extension for the tab the agent works on. The extension makes no network requests itself.
+The extension's only connection is to the TRIF helper, a program the user installs on their own computer (native host "com.webmods.helper"). The helper reads the user's mods folder and sends the mods to the extension, starts the user's own coding agent when the user sends a message in the side panel, and relays the agent's page commands (read the page's text, reload, take a screenshot, run code in TRIF's sandbox) to the extension for the tab the agent works on. The extension's only network requests of its own are for a boxed mod the user allowed to load data: read-only GETs, without cookies, to the addresses that mod's header lists.
 ```
 
 **scripting**
@@ -152,12 +159,12 @@ TRIF's interface is a side panel: the user chats with their coding agent about t
 
 **activeTab**
 ```
-For screenshots: when the user clicks TRIF's toolbar button on a tab, the user's agent can capture that tab (captureVisibleTab) to check how a mod looks. TRIF asks for sites one at a time, and captureVisibleTab needs activeTab or access to every site; activeTab is the narrow one. Nothing else uses it.
+For screenshots: when the user clicks TRIF's toolbar button on a tab, or presses TRIF's keyboard shortcut there ("Let TRIF see this tab"), the user's agent can capture that tab (captureVisibleTab) to check how a mod looks, and a message the user sends from the side panel can include a screenshot of it. TRIF asks for sites one at a time, and captureVisibleTab needs activeTab or access to every site; activeTab is the narrow one. Nothing else uses it.
 ```
 
 **declarativeNetRequest**
 ```
-Used only to block requests, never to read or redirect them. When the user's agent runs JavaScript in a page's own world, TRIF first adds session rules for that tab's site that block requests that change something (POST, PUT, PATCH, DELETE), WebSockets, and loads or navigations to sites the page hadn't already used, until the tab loads a new page, so nothing a web page tricks the agent into doing can post, send or save as the user. Block rules need no host access.
+Session rules for one tab at a time, never reading or redirecting requests. 1) Blocking: when the user's agent runs JavaScript in a page's own world, TRIF first adds rules for that tab's site that block requests that change something (POST, PUT, PATCH, DELETE), WebSockets, and loads or navigations to sites the page hadn't already used, until the tab loads a new page, so nothing a web page tricks the agent into doing can post, send or save as the user. Block rules need no host access. 2) Phone view: when the user puts a tab in phone view (to make a site's phone mods), that tab's requests carry a phone browser's User-Agent without Chrome's client hints, so sites serve their phone pages; removed when the tab leaves phone view. Header changes apply only to sites the user gave TRIF access to.
 ```
 
 **Host permissions** (`optional_host_permissions: ["<all_urls>"]`; nothing at install)
@@ -169,14 +176,15 @@ TRIF requests no website access at install. Users write mods for websites they c
 
 **Are you using remote code?** **No, I am not using remote code.**
 
-Justification (the dashboard asks for one only with Yes; keep it for a reviewer's question):
+Justification (the dashboard asks for one only with Yes; keep it for a reviewer's question). **DRAFT (0.4.0)**:
+its first paragraph (boxed mods' data loads) and the last one's sentence on fixes to Tim's mods are new.
 
 ```
-All of the extension's own code is in the package: it loads no script from a server, evaluates nothing it fetched, and makes no network requests.
+All of the extension's own code is in the package: it loads no script from a server and evaluates nothing it fetched. Its only network requests are read-only data loads (text or JSON) for a boxed mod the user allowed to load data, from the addresses that mod's header lists; what comes back is data for the mod, never run as code.
 
 The scripts it runs on web pages are user scripts, run only through Chrome's userScripts API, which the user must turn on with "Allow User Scripts". They are the user's: written at the user's request by the user's own coding agent, on the user's computer under the user's own account, or added by the user, and saved as files in a folder the user owns (~/.trif/sites). The extension gets them from a helper program on the same computer (native messaging); there is no script catalogue or server it contacts. Boxed mods are user scripts too: they run in a separate user script world, through a sandbox (SES, in the package) whose evaluator needs 'unsafe-eval' in that world's CSP only; the extension's own pages keep the default CSP.
 
-The helper (installed separately, from npm and GitHub) also includes optional example mods by the developer ("Tim's mods", for Google, X, Amazon and Instagram). None is added unless the user picks its site on the setup page; each is then a file in the user's folder, starts switched off until the user turns it on, and an updated one starts off again. They never come through the extension or the Web Store.
+The helper (installed separately, from npm and GitHub) also includes optional example mods by the developer ("Tim's mods", for Google, X, Amazon and Instagram). None is added unless the user picks its site on the setup page; each is then a file in the user's folder, starts switched off until the user turns it on, and an updated one starts off again. Fixes to them between TRIF releases also come through the helper, from a feed signed with TRIF's release key (never a new mod, and never over a copy the user changed). They never come through the extension or the Web Store.
 ```
 
 ### Data usage
@@ -190,7 +198,7 @@ to the user's local helper and, from there, to the AI agent the user chose (off 
 | Health information | No | |
 | Financial and payment information | No | |
 | Authentication information | **Yes** | The request recorder (off by default, turned on per site by the user or their agent) captures request bodies and response text on that site, which can hold login tokens. Not collected for that, but handled. |
-| Personal communications | **Yes** | Messages the user types in the side panel go to their own agent; page text the agent reads can include emails or messages. |
+| Personal communications | **Yes** | Messages the user types or dictates in the side panel (and files they paste) go to their own agent; page text the agent reads can include emails or messages. Dictation is Chrome's own speech recognition. |
 | Location | No | |
 | Web history | **Yes** | Tab addresses and titles show the site's mods and chat, and go to the user's agent when it lists or picks tabs. |
 | User activity | **Yes** | The optional request recorder counts as network monitoring. Off by default, per site. |
@@ -230,10 +238,10 @@ Certifications (tick all three; all true):
 ## Test instructions (dashboard: "Test instructions" field)
 
 ```
-TRIF needs a small helper program on the computer (macOS or Linux, Node.js 18 or newer). Without it the extension only shows its setup page. The main path below needs no AI account and takes about 3 minutes. A live demo of the side panel (no install) is on https://timsrobot.com: "Try the demo" on the right edge.
+TRIF needs a small helper program on the computer (macOS or Linux). Without it the extension only shows its setup page. The main path below needs no AI account and takes about 3 minutes. A live demo of the side panel (no install) is on https://timsrobot.com: "Try the demo" on the right edge.
 
-1. Install the extension, then in a terminal: npx timsrobot setup
-   (type y if npx asks to install the package). The "TRIF setup" tab ticks off "Install the helper".
+1. Install the extension, then in a terminal: curl -fsSL https://timsrobot.com/install.sh | sh
+   (or, with Node.js 18 or newer: npx timsrobot setup, typing y if npx asks to install the package). The "TRIF setup" tab ticks off "Install the helper".
 2. On that tab, click "Open TRIF's Chrome settings" and turn on "Allow User Scripts". The step ticks itself off.
 3. Under "Tim's mods", tick Google and click "Add these".
 4. Open https://www.google.com and search for anything. Click the TRIF toolbar icon to open the side panel, then "Fix google.com" (Chrome asks to allow that site: Allow). The panel lists Tim's Google mods. Switch on "Oppish" (and "Just Results", if it's off); the page reloads with the results' text in Oppish (a word game) and without the extra sections.
@@ -247,6 +255,8 @@ TRIF needs a small helper program on the computer (macOS or Linux, Node.js 18 or
 Nothing is sent to the developer; the extension talks only to the helper. Privacy policy: https://timsrobot.com/privacy
 ```
 
+(**DRAFT (0.4.0):** the opening line and step 1 now give the no-Node installer first.)
+
 Before submitting, run steps 1 to 6 yourself on a clean Chrome profile with the **store build** (see
 REVIEW_RISKS "Before submitting"); `trif check example.com/green` checks the example mod parses.
 
@@ -258,18 +268,21 @@ REVIEW_RISKS "Before submitting"); `trif check example.com/green` checks the exa
 |---|---|---|---|
 | 0.1.0 | 2026-10-29 | First private beta (unlisted draft, never submitted). | Draft |
 | 0.2.0 | 2026-11-02 | Renamed TRIF. (Draft, never submitted.) | Draft |
-| 0.3.1 | | First public submission: 0.3.0 plus the store ID, install from the store, two TRIFs in one profile. | Not uploaded |
+| 0.3.1 | | (Planned as the first submission; never uploaded: the store work went into 0.4.0 instead.) | Not uploaded |
+| 0.4.0 | | First public submission: 0.4.0 with the store ID, install from the store, two TRIFs in one profile, store users' updates. | Not uploaded |
 
 ## Order of steps (the store ID is only known after the first upload)
 
-1. Tim creates the item: upload the zip (any 0.3.x build) as a **draft**; copy its ID from the dashboard.
-2. Put the ID in `helper/lib/paths.js` `STORE_EXTENSION_ID` (leave `STORE_LISTED = false`), on this branch;
-   `npm test`; release **0.3.1** (helper on npm and the feed: its setup writes the ID into
-   `allowed_origins`, so the store's TRIF can reach the helper, the reviewer's included).
-3. Upload the 0.3.1 zip to the draft (the version must be higher than any upload before).
+1. Tim creates the item: upload any 0.3.x/0.4.0 build's zip as a **draft** (not submitted); copy its ID from the
+   dashboard.
+2. Put the ID in `helper/lib/paths.js` `STORE_EXTENSION_ID` (one line; leave `STORE_LISTED = false`) on
+   release-0.4.0; `npm test`; release **0.4.0** (helper on npm, the feed and timsrobot.com/install.sh: its setup
+   writes the ID into `allowed_origins`, so the store's TRIF can reach the helper, the reviewer's included).
+3. Upload the 0.4.0 zip (`trif-chrome-0.4.0.zip`) to the draft (the version must be higher than the draft's).
 4. Deploy timsrobot.com (`node site/build-demo.js` first, then `npx wrangler deploy` in `site/`), so
-   https://timsrobot.com/privacy and /support load.
+   https://timsrobot.com/privacy, /support and /install.sh load.
 5. Fill in the dashboard from this file and `store/images/`; submit, with deferred publishing.
-6. After approval: publish the listing, then set `STORE_LISTED = true` in paths.js, release **0.3.2**
-   (setup, doctor and the README's link point at the store), drop the README's "(Until the listing is
-   public…)" sentence, and deploy the site again (its "Add to Chrome" button and /chrome follow paths.js).
+6. After approval: publish the listing, then set `STORE_LISTED = true` in paths.js in the next release (0.4.1
+   or whichever comes first; setup, doctor and the README's link then point at the store), drop the README's
+   "(Until the listing is public…)" sentence, and deploy the site again (its "Add to Chrome" button and /chrome
+   follow paths.js).

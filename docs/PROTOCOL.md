@@ -96,7 +96,7 @@ connected, user scripts on, not paused) and answers the same message from them (
 IDs the helper named). The `unpacked` one leaves every site a ready non-unpacked twin runs mods on to it (its
 mods register on `onSites()` less those). Each tells its helper `{type:"twins", others:[{id, version, ready}],
 standingDown}`, which `ping` shows as `twins` and `trif doctor` warns about. Older extensions ignore
-`identity`; an unpacked one older than 0.3.1 doesn't answer, so doctor also warns when both kinds are connected
+`identity`; an unpacked one older than 0.4.0 doesn't answer, so doctor also warns when both kinds are connected
 in one browser.
 
 ```

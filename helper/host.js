@@ -1289,7 +1289,7 @@ function updateInfo(summary = update.summary(workspace(ws.home))) {
   try { info.modsFeed = modsFeed.status(workspace(ws.home)); } catch (e) { logger.warn(`mods feed: ${e.message}`); }
   // Where the extension's own updates come from: with the helper ('helper': the unpacked one in
   // <home>/app, or a checkout's), or on the browser's schedule ('store': Chrome Web Store; 'browser':
-  // Firefox's add-on feed). Panels from before 0.3.1 ignore it; the panel words Update and its after-note
+  // Firefox's add-on feed). Panels from before 0.4.0 ignore it; the panel words Update and its after-note
   // by it (sidepanel.js renderUpdate), so a store user isn't told the extension updated.
   info.extensionUpdates = CALLER_KIND === 'store' ? 'store' : state.hello && browserFamily(state.hello) === 'firefox' ? 'browser' : 'helper';
   // The Firefox add-on and the Web Store extension update on their own schedule (the store's after Google's

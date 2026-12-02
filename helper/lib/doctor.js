@@ -171,7 +171,7 @@ function storeChecks(info) {
 
 /**
  * The unpacked TRIF and the Web Store's both connected in the same browser while neither has said it
- * found the other: an unpacked one from before 0.3.1 can't answer. Separate profiles are fine, so it's
+ * found the other: an unpacked one from before 0.4.0 can't answer. Separate profiles are fine, so it's
  * a warning that says "if". {title, fix} or null.
  */
 function bothKindsConnected(info, others) {

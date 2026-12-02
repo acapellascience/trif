@@ -1,3 +1,5 @@
+import { PRIVACY_HTML, PRIVACY_TITLE, PRIVACY_UPDATED } from './pages-data.js';
+
 // The pages timsrobot.com serves. Plain HTML and a few small scripts (the report and waitlist forms', and the
 // home page's demo tab: demo.js); nothing loaded from anywhere else.
 
@@ -214,7 +216,7 @@ export function homePage({ head = '', tail = '' } = {}) {
 </section>`, {
     style: HOME_STYLE + DEMO_STYLE,
     head,
-    after: `\n<footer><a href="/notes/the-internet-is-bad" title="the internet is bad but now we can fix it">TIIBBNWCFI</a><a href="${REPO}" target="_blank" rel="noopener">GitHub</a><a href="/report" target="_blank" rel="noopener">Report a problem</a><a href="/windows" target="_blank" rel="noopener">Windows</a><a href="${REPO}/blob/main/store/PRIVACY.md" target="_blank" rel="noopener">Privacy</a></footer>` +
+    after: `\n<footer><a href="/notes/the-internet-is-bad" title="the internet is bad but now we can fix it">TIIBBNWCFI</a><a href="${REPO}" target="_blank" rel="noopener">GitHub</a><a href="/report" target="_blank" rel="noopener">Report a problem</a><a href="/windows" target="_blank" rel="noopener">Windows</a><a href="/privacy">Privacy</a></footer>` +
       '\n<button type="button" class="demo-tab" hidden>Try the demo</button>\n<script src="/space.js" defer></script>\n<script src="/demo.js" defer></script>' + tail,
   }).replace('<main>', '<main class="home">');
 }
@@ -356,3 +358,29 @@ export const WINDOWS_JS = `(() => {
   });
 })();
 `;
+
+// The privacy policy (store/PRIVACY.md, made into HTML by build-pages.js): what the Chrome Web Store listing
+// and the phone app's TestFlight page link to, so it must load (and say what TRIF does: store/REVIEW_RISKS.md).
+const DOC_STYLE = `
+main.doc { max-width: 760px; }
+.doc h2 { font-size: 20px; margin: 32px 0 8px; letter-spacing: -0.01em; }
+.doc h3 { font-size: 16px; margin: 24px 0 6px; }
+.doc p, .doc li { color: var(--fg); }
+.doc ul, .doc ol { padding-left: 22px; display: grid; gap: 6px; }
+.doc .table { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; }
+.doc table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.doc th, .doc td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.doc tr:last-child td { border-bottom: 0; }
+.doc th { background: var(--card); }
+.doc code { background: var(--card); border: 1px solid var(--line); padding: 0 4px; border-radius: 4px; overflow-wrap: anywhere; }
+.doc nav { margin: 0 0 24px; font-size: 14px; }
+.doc nav a { color: var(--muted); }
+`;
+
+const DOC_NAV = '<nav><a href="/">Tim\'s Robot Internet Fixer</a></nav>';
+
+export const PRIVACY = page(`Privacy policy · TRIF`, `
+${DOC_NAV}
+<h1>${PRIVACY_TITLE.replace(/^TRIF privacy policy$/, 'Privacy policy')}</h1>
+<p class="lead">Last updated: ${PRIVACY_UPDATED}</p>
+${PRIVACY_HTML}`, { style: DOC_STYLE }).replace('<main>', '<main class="doc">');

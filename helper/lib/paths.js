@@ -26,7 +26,7 @@ const DEV_EXTENSION_ID = 'iaablflfafmonebdomeikadolkgdbkhe';
 // >>> dashboard shows it as soon as the draft exists), then ship a release so `trif setup` writes it into
 // >>> every native host manifest: without that, a store-installed TRIF can't reach the helper. Ship it
 // >>> while the item is in review, so the reviewer's `npx timsrobot setup` already accepts it.
-const STORE_EXTENSION_ID = '';
+const STORE_EXTENSION_ID = 'kohdkiefholcjcoennnaldeobgbembkn';
 // >>> Whether the listing is public: setup, doctor, the README's link (timsrobot.com/chrome) and the site
 // >>> send people to the store only once this is true (an item in review is a dead link for everyone else).
 // >>> Until then they say Load unpacked, as before. Flip it in the release after the listing goes live.

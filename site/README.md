@@ -12,6 +12,8 @@ every request there to the same path on `timsrobot.com`, so older installs' "Rep
 - `src/report.js`: checking a report and writing its email (tested in `tests/site.test.js`).
 - `src/demo.js`: the home page's demo (below).
 - `src/notes.js`: `/notes/<slug>`, Tim's longer posts from X, for people who aren't on X (below).
+- `/privacy`: the privacy policy, `store/PRIVACY.md` (the one copy) made into HTML by `build-pages.js` (run by
+  `build-demo.js`, so every deploy has it) into `src/pages-data.js`; `tests/site-privacy.test.js` checks it's up to date.
 - `src/clip.js`: `/clip` and `/clip.js`, the iPhone app's Home Screen icon. The app opens
   `x-safari-https://timsrobot.com/clip#<profile>`; the page reads the profile from the `#` part (never sent here),
   clears it from the address bar, checks it is a TRIF Home Screen icon and nothing else (one Web Clip opening

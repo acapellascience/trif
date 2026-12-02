@@ -142,3 +142,30 @@ Reviewer-only fields (the reviewer reads them; changed because 0.4.0's code chan
 | Remote code | "…and makes no network requests." → its only requests are boxed mods' data loads, data never run as code; Tim's mods: adds "Fixes to them between TRIF releases also come through the helper, from a feed signed with TRIF's release key (never a new mod, and never over a copy the user changed)." |
 | Data usage, Personal communications (why) | adds dictation and pasted files |
 | Test instructions | opening line drops "Node.js 18 or newer"; step 1 gives `curl -fsSL https://timsrobot.com/install.sh \| sh` first, `npx timsrobot setup` as the Node way |
+
+## Privacy policy for 0.4.0, DRAFT
+
+`store/PRIVACY.md` (timsrobot.com/privacy) was right for 0.3.1 and the phone app; these are the changes desktop
+0.4.0 needs, committed on release-0.4.0 and waiting for Tim (policy words are his). The date stays December 2,
+2026. Old → new; "…" is text that didn't change.
+
+| Where | Old | New |
+|---|---|---|
+| Who handles your data, 2 (the helper) | The extension talks only to the helper, through the browser's "native messaging" channel… | The extension talks only to the helper (apart from data a boxed mod you allowed loads, below), through the browser's "native messaging" channel… |
+| Network traffic, **Updates** (after "…when you choose to install it.") | GitHub sees an ordinary download request (your IP address and "trif/<version>"); nothing about your mods, pages or chats is sent. You can turn the checks off with… | With the same check it downloads a second public file from there, listing fixes to Tim's mods (below), and the fixed versions, each signed like TRIF's updates and checked before it's used; it's the same for everyone and doesn't say which of Tim's mods you use. Setting up TRIF, or an update that moves it to a newer Node.js, downloads TRIF's own copy of Node.js from nodejs.org, checked against a fingerprint that comes with TRIF. GitHub and nodejs.org see an ordinary download request (your IP address, and "trif/<version>" or, from the install command, curl's name); nothing about your mods, pages or chats is sent. You can turn the checks (both files) off with… |
+| Network traffic, new bullet after **Pages you're already on** | (none) | **The microphone, only while you use it.** The side panel's microphone (not in Firefox) turns what you say into text with your browser's own speech recognition, not TRIF's: Chrome sends the audio to Google for that and Edge to Microsoft (another browser, to its own speech service); Safari uses Apple's, which, like Dictation on your Mac, can send it to Apple. That service's own terms and privacy policy apply. TRIF never records or keeps the audio, only the text, which goes into the message box as if you'd typed it. |
+| Network traffic, **Mods do what their code does** | …(TRIF's box stops them, unless you allow a power that says otherwise); a free mod can do whatever the page could… | …(TRIF's box stops them, unless you allow a power that says otherwise). One such power lets a boxed mod load data from the addresses its header lists: the extension fetches them itself, without your cookies, and the mod can only choose which of them it loads and when, not put what's on the page into them. A free mod can do whatever the page could… |
+| Table, **Tim's mods** | They come with the helper, not the extension, and none is on your computer until you choose its site. | They come with the helper, not the extension (fixes between releases come from GitHub, signed: see Updates above), and none is in your mods folder until you choose its site. |
+| Table, files row | **Files you drop on the panel** \| When you drop one | **Files you drop on or paste into the panel** \| When you drop or paste one |
+| Table, **Page content**, When | Only when your agent asks, while working on a request from you, and only on sites you turned TRIF on for… | When your agent asks, while working on a request from you, and with each message you send from the side panel; only on sites you turned TRIF on for… |
+| Table, **Page content**, Where it goes | Passed through the helper to your agent. Screenshots are saved… | Passed through the helper to your agent. Each message you send from the side panel carries what's in view as you press Send: a screenshot of the visible part of the page (never on a sensitive site), an outline of it (its elements and their text) and the text you've selected, going to your agent with your message. Screenshots are saved… |
+| Table, **Your chat messages** | Your messages go through the helper to your agent. | Your messages, with what was in view and the files you attached (above), go through the helper to your agent. |
+| Your coding agent, the prompt-injection paragraph (after "…its commands get no network access.") | (none) | If your organization's settings for your agent would loosen those walls, TRIF stops the run and says so, and it goes on without them only if you choose to. |
+| Sharing and sale | …your AI provider, when you send a request through your own agent; and, in the phone app,… | …your AI provider, when you send a request through your own agent; your browser's speech service, when you use the side panel's microphone; and, in the phone app,… |
+
+Checked and left as they are: "TRIF collects nothing"; nothing sent "on its own"; no sync or remote storage
+(storage.session is the browser's memory); Robotless mode (no message box, so no microphone); screenshots'
+30 days (the in-view ones are in the same folder); reading organization settings (local files, read only,
+nothing sent); problem reports (unchanged but for log line cutting); Tim's mods "only load things from the
+site they're on" (none uses the load power); Keeping and deleting (the Node copy and the fixes feed are in
+`~/.trif/`).

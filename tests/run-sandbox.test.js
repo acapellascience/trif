@@ -31,6 +31,8 @@ const keys = require('../helper/lib/agentkeys');
 const { findExecutable, versionOf } = require('../helper/lib/agents/util');
 
 const REPO = path.join(__dirname, '..');
+// Trash entries expire after 30 days, so the fake one is stamped yesterday, not on a fixed date.
+const STAMP = new Date(Date.now() - 864e5).toISOString().replace(/[-:.]/g, '');
 const cleanups = [];
 test.after(async () => { for (const fn of cleanups.reverse()) { try { await fn(); } catch { /* ignore */ } } });
 
@@ -122,7 +124,7 @@ async function setup(only = '') {
   fs.mkdirSync(path.join(ws, 'sites', 'chase.com'), { recursive: true });
   fs.writeFileSync(path.join(ws, 'sites', 'chase.com', 'balance.js'), `// ==WebMod==\n// @match https://chase.com/*\n// ==/WebMod==\n// ${SECRET}\n`);
   fs.mkdirSync(path.join(ws, 'trash', 'chase.com'), { recursive: true });
-  fs.writeFileSync(path.join(ws, 'trash', 'chase.com', 'gone@20261101T000000000Z.js'), `// ${SECRET}\n`);
+  fs.writeFileSync(path.join(ws, 'trash', 'chase.com', `gone@${STAMP}.js`), `// ${SECRET}\n`);
   await keys.setAgentKey('claude', KEY, { env: kc.env });
   await keys.setAgentKey('codex', OAI_KEY, { env: kc.env });
   // Stand-in models: each POST takes the next step of its script (filled in by each test).
@@ -299,7 +301,7 @@ test('Codex: real `trif` commands work in a side-panel run\'s sandbox; the priva
     // not in the run's copy at all.
     { cmd: `cat ${q(path.join(f.ws, 'sites', 'chase.com', 'balance.js'))}`, by: 'sandbox' },
     { cmd: `ls ${q(path.join(f.ws, 'sites'))}`, by: 'sandbox' },
-    { cmd: `cat ${q(path.join(f.ws, 'trash', 'chase.com', 'gone@20261101T000000000Z.js'))}`, by: 'sandbox' },
+    { cmd: `cat ${q(path.join(f.ws, 'trash', 'chase.com', `gone@${STAMP}.js`))}`, by: 'sandbox' },
     { cmd: 'cat sites/chase.com/balance.js', by: 'absent' },
     // The network: not even the model's stand-in on 127.0.0.1, nor the helper's socket.
     // No way out through another program: Launch Services (what `open <address>` hands a link to the browser

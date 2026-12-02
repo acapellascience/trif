@@ -18,6 +18,8 @@ test.after(async () => { for (const fn of cleanups.reverse()) { try { await fn()
 
 const put = (f, t = 'x') => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); return f; };
 const head = (match, body = '') => `// ==WebMod==\n// @match ${match}\n// ==/WebMod==\n${body}`;
+// Trash and history entries expire after 30 days, so the fake ones are stamped yesterday, not on a fixed date.
+const STAMP = new Date(Date.now() - 864e5).toISOString().replace(/[-:.]/g, '');
 // (a few of TRIF's sensitive patterns: agentsites.js SENSITIVE_DEFAULT)
 const SENSITIVE = ['mail.google.com', 'chase.com', '*bank*', 'paypal.com'];
 const SPLITS = ['mail.google.com'];
@@ -80,10 +82,10 @@ function workspace() {
   put(path.join(sites, 'mail.google.com', 'inbox.js'), head('https://mail.google.com/*', '// SENSITIVE-MAIL\n'));
   put(path.join(sites, 'google.com', 'search.js'), head('https://www.google.com/*'));
   put(path.join(sites, 'all-sites', 'dark.js'), head('*://*/*'));
-  put(path.join(home, 'history', 'chase.com', 'balance@20261101T000000000Z.js'), '// old SENSITIVE-CHASE\n');
-  put(path.join(home, 'history', 'y.com', 'other@20261101T000000000Z.js'), '// old\n');
-  put(path.join(home, 'trash', 'chase.com', 'gone@20261101T000000000Z.js'), '// SENSITIVE-CHASE trashed\n');
-  put(path.join(home, 'trash', 'y.com', 'gone@20261101T000000000Z.js'), head('https://y.com/*'));
+  put(path.join(home, 'history', 'chase.com', `balance@${STAMP}.js`), '// old SENSITIVE-CHASE\n');
+  put(path.join(home, 'history', 'y.com', `other@${STAMP}.js`), '// old\n');
+  put(path.join(home, 'trash', 'chase.com', `gone@${STAMP}.js`), '// SENSITIVE-CHASE trashed\n');
+  put(path.join(home, 'trash', 'y.com', `gone@${STAMP}.js`), head('https://y.com/*'));
   put(path.join(home, 'held.json'), '{"chase.com/balance":{"site":"chase.com"}}');
   return { home, sites };
 }
@@ -189,9 +191,9 @@ test('a run on example.com: trif mods, status, restore and history say nothing o
   writeMod(h, 'chase.com', 'balance.js', head('https://chase.com/*', '// SENSITIVE\n'));
   writeMod(h, 'phone~chase.com', 'tiny.js', head('https://chase.com/*'));
   writeMod(h, 'mail.google.com', 'inbox.js', head('https://mail.google.com/*'));
-  put(path.join(h, 'trash', 'chase.com', 'gone@20261101T000000000Z.js'), head('https://chase.com/*'));
-  put(path.join(h, 'trash', 'y.com', 'old@20261101T000000000Z.js'), head('https://y.com/*'));
-  put(path.join(h, 'history', 'chase.com', 'balance@20261101T000000000Z.js'), '// before');
+  put(path.join(h, 'trash', 'chase.com', `gone@${STAMP}.js`), head('https://chase.com/*'));
+  put(path.join(h, 'trash', 'y.com', `old@${STAMP}.js`), head('https://y.com/*'));
+  put(path.join(h, 'history', 'chase.com', `balance@${STAMP}.js`), '// before');
   const ext = new FakeExtension({ home: h, env: { TRIF_AGENT_KILL_GRACE_MS: '400' } });
   cleanups.push(() => ext.close());
   ext.handlers = {

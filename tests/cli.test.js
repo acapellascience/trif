@@ -9,7 +9,8 @@ const { FakeExtension, runCli, writeMod, tempDir, REPO, privDir } = require('./f
 const { detectExpression, formatValue, parseArgs } = require('../helper/cli');
 
 const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-const ORIGIN = 'chrome-extension://iaablflfafmonebdomeikadolkgdbkhe/';
+// What setup writes into allowed_origins with no config.json: the dev ID's origin, then the Web Store's (paths.js).
+const ORIGINS = require('../helper/lib/paths').extensionOrigins({});
 
 const cleanups = [];
 test.after(async () => {
@@ -524,7 +525,7 @@ test('setup: workspace, wrappers, manifest, link; idempotent; leaves sites alone
     description: manifest.description,
     path: hostWrapper,
     type: 'stdio',
-    allowed_origins: [ORIGIN],
+    allowed_origins: ORIGINS,
   });
   assert.equal(fs.readlinkSync(path.join(root, 'bin', 'trif')), path.join(ws, 'bin', 'trif'));
   assert.match(r.stdout, /Load unpacked/);

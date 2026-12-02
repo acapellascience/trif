@@ -1,6 +1,6 @@
 # Strings: the TRIF skill, and getting a mod into TRIF
 
-**Approved 11-23 (functional copy, Tim delegated)**: every string below except the skill's description (also the plugin's), which is still with Tim.
+**Approved 11-23 (functional copy, Tim delegated)**: every string below except the skill's description (also the plugin's), which was still with Tim until 12-02: settled 12-02 (functional, Claude), as it is.
 
 Every new piece of text people see, for Tim's OK before a release. The skill's own text (SKILL.md and its
 references, the scripts' messages, read by Claude) isn't listed: it's Claude's to word. Where the skill tells Claude

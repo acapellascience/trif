@@ -396,14 +396,14 @@ ${DOC_NAV}
 <h2>Installing</h2>
 <ol>
   <li>${STORE_URL ? `Add TRIF to Chrome from the <a href="${STORE_URL}">Chrome Web Store</a>.` : `Add TRIF to Chrome: the <a href="${REPO}#install">install steps</a> say how.`}</li>
-  <li>Install the helper, the small program on your computer that TRIF talks to. In a terminal (it needs Node 18 or newer): <code>npx timsrobot setup</code></li>
+  <li>Install the helper, the small program on your computer that TRIF talks to. In a terminal: <code>curl -fsSL https://timsrobot.com/install.sh | sh</code> (no Node.js needed; with Node 18 or newer, <code>npx timsrobot setup</code> works too)</li>
   <li>On the TRIF setup tab, turn on <b>Allow User Scripts</b>, then open any website and click the TRIF icon.</li>
 </ol>
 <p>Firefox, Safari and Linux: see the <a href="${REPO}#install">install steps</a>.</p>
 <h2>If something's wrong</h2>
 <ul>
-  <li>In a terminal, <code>trif doctor</code> checks every part of TRIF and says how to fix what isn't working.</li>
-  <li>The side panel says "The TRIF helper isn't connected": run <code>npx timsrobot setup</code> again, then restart Chrome.</li>
+  <li>In a terminal, <code>~/.trif/bin/trif doctor</code> checks every part of TRIF and says how to fix what isn't working.</li>
+  <li>The side panel says "The TRIF helper isn't connected": run <code>curl -fsSL https://timsrobot.com/install.sh | sh</code> again (it keeps your mods and settings), then restart Chrome.</li>
   <li>Mods don't run: turn on <b>Allow User Scripts</b> for TRIF on its page in <code>chrome://extensions</code>, and turn TRIF on for the site in its side panel.</li>
   <li>TRIF is installed twice (loaded unpacked and from the Chrome Web Store): turn your sites on in the Web Store's TRIF, then remove the other one. Its side panel says when.</li>
 </ul>

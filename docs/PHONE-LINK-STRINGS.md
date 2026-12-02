@@ -53,14 +53,14 @@ fills it in. `tests/phone-app-link.test.js` checks both states, and that these s
 | Where | String | Notes |
 |---|---|---|
 | Settings, Connect a phone: under the button, or under the pairing code, while no phone is connected (the main line) | No TRIF app on your phone yet? · Get it | "Get it" is a link-style button. Under the pairing code too, because the phone menu's Sync with phone opens the code at once and a phone without the app can't use it. Gone once a phone is connected |
-| Over the app's code (Get it shows it, in place of the pairing code: one code on screen at a time) | Scan this with your iPhone’s camera to get the TRIF app. | the camera opens TestFlight's page; with no TestFlight app, Apple's page sends them to get it first |
-| Under the app's code | It’s a free beta, through Apple’s TestFlight app. iPhone only for now. Then connect your phone here. | |
-| A link under that | Open the link | opens the TestFlight page in a tab (for sending it to the phone another way) |
-| The button under it | Close | the line again; Connect a phone also closes it |
-| The app's code, for a screen reader | The code for the TRIF app | |
-| docs/PHONE-GUIDE.md, What you need | **The TRIF app on your iPhone.** It's a free beta, through Apple's TestFlight app. On the Mac, under **Connect a phone** in Settings, click **Get it** and scan the code with your iPhone's camera. | no link in the guide itself: Settings follow the constant. If Tim wants the link here too, the test allows exactly the constant's |
-| docs/PHONE-GUIDE.md, If something goes wrong (new row) | The Camera app shows nothing for the code, or **Safari cannot open the page** → That's the pairing code, and it needs the TRIF app. On the Mac, click **Get it** under Connect a phone, install the app, then click **Connect a phone** again. | |
-| README.md, new part "On your phone" | TRIF is also a browser app for your phone (iPhone only for now, in beta). It runs your phone mods, makes new ones, and syncs them with TRIF on your computer. To get it, open Settings in the side panel and, under **Connect a phone**, click **Get it**. How it all works: [Using TRIF on your phone](docs/PHONE-GUIDE.md). | |
+| Over the app's code (Get it shows it, in place of the pairing code: one code on screen at a time) | Scan this with your iPhone’s camera to get the TRIF app. | settled 12-02 (functional, Claude): "iPhone", as the app is iPhone only. The camera opens TestFlight's page; with no TestFlight app, Apple's page sends them to get it first |
+| Under the app's code | It’s a free beta, through Apple’s TestFlight app. iPhone only for now. Then connect your phone here. | settled 12-02 (functional, Claude) |
+| A link under that | Open the link | settled 12-02 (functional, Claude). Opens the TestFlight page in a tab (for sending it to the phone another way) |
+| The button under it | Close | settled 12-02 (functional, Claude). The line again; Connect a phone also closes it |
+| The app's code, for a screen reader | The code for the TRIF app | settled 12-02 (functional, Claude) |
+| docs/PHONE-GUIDE.md, What you need | **The TRIF app on your iPhone.** It's a free beta, through Apple's TestFlight app. On the Mac, under **Connect a phone** in Settings, click **Get it** and scan the code with your iPhone's camera. | settled 12-02 (functional, Claude). No link in the guide itself: Settings follow the constant. If Tim wants the link here too, the test allows exactly the constant's |
+| docs/PHONE-GUIDE.md, If something goes wrong (new row) | The Camera app shows nothing for the code, or **Safari cannot open the page** → That's the pairing code, and it needs the TRIF app. On the Mac, click **Get it** under Connect a phone, install the app, then click **Connect a phone** again. | settled 12-02 (functional, Claude) |
+| README.md, new part "On your phone" | TRIF is also a browser app for your phone (iPhone only for now, in beta). It runs your phone mods, makes new ones, and syncs them with TRIF on your computer. To get it, open Settings in the side panel and, under **Connect a phone**, click **Get it**. How it all works: [Using TRIF on your phone](docs/PHONE-GUIDE.md). | settled 12-02 (functional, Claude) |
 
 timsrobot.com (a patch for main, ~/WebMods-worktrees/site-main/phone-app-site.patch: apply after release-0.4.0 is
 merged to main; it imports the same constant, so nothing shows there either while it is null):

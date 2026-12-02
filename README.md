@@ -52,9 +52,9 @@ unless you're working on TRIF.
    ```
 
    This creates `~/.trif` (your mods live in `~/.trif/sites`) and connects it to Chrome. It's safe to run
-   again. On a Mac it then opens TRIF's page on the Chrome Web Store in Chrome (or, to load it unpacked,
-   shows the extension folder in Finder and opens `chrome://extensions`), and waits, saying as each of the
-   next steps gets done (Ctrl-C skips that).
+   again. On a Mac it then shows the extension folder in Finder and opens `chrome://extensions`, ready
+   for you to load it unpacked, and waits, saying as each of the next steps gets done (Ctrl-C skips
+   that).
 
 2. **Add the extension to Chrome** from the Chrome Web Store:
    [Add TRIF to Chrome](https://timsrobot.com/chrome). (Until the listing is public, that link comes

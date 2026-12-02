@@ -1,7 +1,10 @@
 # Chrome Web Store: strings (branch store)
 
 Every string people see that this branch adds or changes, exact, old → new. **Awaiting Tim** (2026-11-15).
-They're in the code meanwhile. Agent-only text (code comments, test names, `trif doctor`'s internal wording
+They're in the code meanwhile. **Settled 12-02 (functional, Claude; Tim delegated 12-02):** the side panel's,
+the terminal's (setup's steps and wait line, `trif update`), the README's and timsrobot.com's strings below,
+checked against the code: as built, but for two changes marked "changed 12-02" (README step 1, /support). Still
+Tim's: the listing's Summary and Description (and the 0.4.0 listing lines) and the privacy policy. Agent-only text (code comments, test names, `trif doctor`'s internal wording
 for agents) isn't listed; doctor's and setup's lines are, since people read them in a terminal.
 
 ## How it works (decisions to check)
@@ -79,8 +82,11 @@ Setup's wait line: old `Waiting for Chrome: drag the folder onto chrome://extens
 
 ## README
 
-- Install step 1's last sentence: now "On a Mac it then opens TRIF's page on the Chrome Web Store in Chrome
-  (or, to load it unpacked, shows the extension folder in Finder and opens `chrome://extensions`), and waits…"
+- Install step 1's last sentence: changed 12-02: "On a Mac it then opens TRIF's page on the Chrome Web Store in
+  Chrome (or, to load it unpacked, shows the extension folder in Finder and opens `chrome://extensions`), and
+  waits…" → "On a Mac it then shows the extension folder in Finder and opens `chrome://extensions`, ready for you
+  to load it unpacked, and waits…" (setup opens the store's page only once `STORE_LISTED` is true: false in
+  0.4.0, so 0.4.0's setup never does). When a release turns `STORE_LISTED` on, put the store's page back here.
 - Step 2: **Add the extension to Chrome** from the Chrome Web Store: [Add TRIF to Chrome](https://timsrobot.com/chrome).
   (Until the listing is public, that link comes back here: load it unpacked, below.) — then the old Load
   unpacked text as **Or load it unpacked** (from a checkout, or if you'd rather), ending "TRIF's updates
@@ -96,6 +102,12 @@ Setup's wait line: old `Waiting for Chrome: drag the folder onto chrome://extens
 
 - New pages: **/privacy** (store/PRIVACY.md as a page: "Privacy policy", "Last updated: …") and **/support**
   (Installing / If something's wrong / Asking for help: all the words in `site/src/pages.js` SUPPORT).
+  /support changed 12-02, to 0.4.0's install (as the README): step 2 "In a terminal (it needs Node 18 or
+  newer): `npx timsrobot setup`" → "In a terminal: `curl -fsSL https://timsrobot.com/install.sh | sh` (no
+  Node.js needed; with Node 18 or newer, `npx timsrobot setup` works too)"; "`trif doctor`" →
+  "`~/.trif/bin/trif doctor`" (`trif` isn't on the PATH unless you add it); the helper-isn't-connected fix "run
+  `npx timsrobot setup` again" → "run `curl -fsSL https://timsrobot.com/install.sh | sh` again (it keeps your
+  mods and settings)", the panel's own command.
 - New: **/chrome** redirects to the listing once it's public, else to the README's install steps.
 - Home page footer: **Privacy** now links /privacy (was the GitHub file); new **Support** link.
 - Home page button, once listed: **Add to Chrome** (to the listing) in place of **Get it**.

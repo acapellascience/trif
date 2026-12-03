@@ -489,7 +489,7 @@ export function phonePage(appUrl = PHONE_APP_URL, { harnesses = PHONE_HARNESSES,
 <p class="small">The public beta's link is coming soon. iPhone only for now.</p>`;
   return page('TRIF on your phone · TRIF', `
 <h1>TRIF on your phone</h1>
-<p class="lead">TRIF browser is a full web browser for your phone with TRIF built in: tap the robot and fix the site you're on.</p>
+<p class="lead">TRIF is a full web browser for your phone with TRIF built in: tap the robot and fix the site you're on.</p>
 <section id="get">
 <h2>Get the app</h2>${get}
 <h3>What you need</h3>

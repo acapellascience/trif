@@ -622,7 +622,7 @@ export const PACKAGES = [
   "kind": "package",
   "id": "pink-google",
   "name": "Pink Google",
-  "description": "Google in hot pink, with a logo that bounces around like an old DVD player, and the clutter gone.",
+  "description": "Basic Google, no clutter, no sponsors or AI stuff, in hot pink, with unicorn and a DVD logo effect.",
   "site": "google.com",
   "mods": [
    "google.com-pink-google",
@@ -643,7 +643,7 @@ export const PACKAGES = [
   "kind": "package",
   "id": "tims-twitter",
   "name": "Tim's Twitter",
-  "description": "X the way I like it: grey newsprint, a real search page, filters for the timeline, and no nagging to get the app.",
+  "description": "This is what I made TRIF for: this X has every filter I ever wished for but couldn't get. It turns the slop feed into a feed I like.",
   "site": "x.com",
   "mods": [
    "x.com-newsprint-x",
@@ -664,7 +664,7 @@ export const PACKAGES = [
   "kind": "package",
   "id": "timstube",
   "name": "Tim'sTube",
-  "description": "YouTube that opens on your subscriptions, keeps playing when you leave, and skips Shorts and games.",
+  "description": "No Shorts, no attention-hacking, just a list of videos you want to watch. Also it has picture-in-picture video.",
   "site": "m.youtube.com",
   "mods": [
    "m.youtube.com-subscriptions-first",
@@ -685,7 +685,7 @@ export const PACKAGES = [
   "kind": "package",
   "id": "feedbook",
   "name": "FeedBook",
-  "description": "Facebook as a feed of your friends: no ads, no Reels, no stories, no people you don't know.",
+  "description": "Facebook as a feed of your friends, the way you always wish it was.",
   "site": "facebook.com",
   "mods": [
    "facebook.com-feedbook",

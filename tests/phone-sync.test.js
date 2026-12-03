@@ -195,6 +195,58 @@ test('switches: the three-way rule, every case (section 4b), and an older side t
   }
 });
 
+// Tim, 2026-11-22 (SECURITY.md "Paired devices are one you"): a mod that safe mode switched off on one device stays off
+// there; sync never switches it back on. The device says so with its switch (`safe`), the plan is the helper's.
+test('switches: one that a device\'s safe mode set stays as it is on that device, whatever the other side says', () => {
+  const k = S.switchKey;
+  const on = sw(true, [], 100);
+  const safeOff = (at) => S.readSwitch({ on: false, off: [], at, safe: true });
+  assert.deepStrictEqual(safeOff(200), { on: false, off: [], at: 200, safe: true });
+  assert.deepStrictEqual(S.readSwitch({ on: true, off: ['m.a.com'], at: 5, safe: true }), { on: true, off: ['m.a.com'], at: 5, safe: true }, 'off on a site is a switch-off too');
+  assert.strictEqual(S.readSwitch({ on: true, off: [], at: 5, safe: true }).safe, undefined, 'a mod that is on everywhere has no switch-off to keep');
+  assert.strictEqual(S.readSwitch({ on: false, safe: 'yes' }).safe, undefined);
+  assert.strictEqual(k(safeOff(1)), k(sw(false)), 'the same switch as any off');
+  const plan = (phone, computer, base) => S.planSwitches({ ids: Object.keys(phone), phone: map(phone), computer: map(computer), base });
+  // Safe mode has just switched it off on the phone: that goes to the computer like any switch (D15).
+  let out = plan({ 'a.com/m': safeOff(200) }, { 'a.com/m': on }, { 'a.com/m': k(on) });
+  assert.deepStrictEqual([out.toPhone, out.toComputer, out.agreed], [[], [{ id: 'a.com/m', on: false, off: [], at: 200 }], {}]);
+  // Then it's switched on on the computer, later: without the mark that came back to the phone...
+  const later = sw(true, [], 900);
+  out = plan({ 'a.com/m': sw(false, [], 200) }, { 'a.com/m': later }, { 'a.com/m': k(sw(false)) });
+  assert.deepStrictEqual(out.toPhone, [{ id: 'a.com/m', ...later }]);
+  // ...and with it nothing does, sync after sync: off on the phone, on on the computer, nothing agreed.
+  for (let i = 0; i < 3; i++) {
+    out = plan({ 'a.com/m': safeOff(200) }, { 'a.com/m': later }, { 'a.com/m': k(sw(false)) });
+    assert.deepStrictEqual([out.toPhone, out.toComputer, out.agreed], [[], [], {}]);
+  }
+  // Every way the rule would send the computer's switch to the phone: none does.
+  const cases = {
+    'a.com/only-computer-changed': [safeOff(200), later, k(sw(false))],
+    'a.com/both-later-computer': [safeOff(200), later, k(sw(true, ['x.com']))],
+    'a.com/no-base-later-computer': [safeOff(200), later, undefined],
+    'a.com/site-off-kept': [S.readSwitch({ on: true, off: ['m.a.com'], at: 200, safe: true }), later, k(sw(true, ['m.a.com']))],
+    'a.com/computer-off-elsewhere': [safeOff(200), sw(true, ['other.com'], 900), k(sw(false))],
+  };
+  const base = {};
+  for (const [id, c] of Object.entries(cases)) if (c[2] !== undefined) base[id] = c[2];
+  out = plan(Object.fromEntries(Object.entries(cases).map(([id, c]) => [id, c[0]])), Object.fromEntries(Object.entries(cases).map(([id, c]) => [id, c[1]])), base);
+  assert.deepStrictEqual([out.toPhone, out.toComputer, out.agreed], [[], [], {}]);
+  // The person switches it on on the phone themselves (no mark any more): an ordinary switch again.
+  out = plan({ 'a.com/m': sw(true, [], 1000) }, { 'a.com/m': later }, { 'a.com/m': k(sw(false)) });
+  assert.deepStrictEqual(out.agreed, { 'a.com/m': k(on) });
+  out = plan({ 'a.com/m': sw(true, [], 1000) }, { 'a.com/m': sw(false, [], 300) }, { 'a.com/m': k(sw(false)) });
+  assert.deepStrictEqual(out.toComputer, [{ id: 'a.com/m', ...sw(true, [], 1000) }]);
+  // The same the other way round (the computer has no safe mode today: the rule doesn't care which side).
+  out = plan({ 'a.com/m': later }, { 'a.com/m': safeOff(200) }, { 'a.com/m': k(sw(false)) });
+  assert.deepStrictEqual([out.toPhone, out.toComputer, out.agreed], [[], [], {}]);
+  out = plan({ 'a.com/m': on }, { 'a.com/m': safeOff(200) }, { 'a.com/m': k(on) });
+  assert.deepStrictEqual(out.toPhone, [{ id: 'a.com/m', on: false, off: [], at: 200 }], 'its own switch-off still goes over');
+  // A mod new to a side takes the other's switch as before; the mark never travels.
+  out = plan({ 'a.com/new': safeOff(200) }, { 'a.com/new': null }, {});
+  assert.deepStrictEqual(out.toComputer, [{ id: 'a.com/new', on: false, off: [], at: 200 }]);
+  assert.ok(!JSON.stringify(out).includes('safe'));
+});
+
 test('the switches\' base: kept beside the files\' base, read strictly, and an older helper\'s file has none', () => {
   const dir = tempDir('trif-sync-'); cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
   const phone = '0123456789abcdef';

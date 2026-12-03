@@ -37,6 +37,7 @@ const KEYWORDS_BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'do', 'else',
 const ID_START = /[A-Za-z_$\u0080-￿\\]/;
 const ID_PART = /[A-Za-z0-9_$\u0080-￿\\‌‍]/;
 
+const LINE_END = /[\n\r\u2028\u2029]/; // JavaScript's line terminators
 /** Tokens: {t: 'id'|'str'|'tpl'|'num'|'p'|'re', v, line, interp?}. Throws on what it can't read. */
 function tokenize(src) {
   const out = [];
@@ -103,7 +104,11 @@ function tokenize(src) {
     const c = src[i];
     if (c === '\n') { line++; i++; continue; }
     if (/\s/.test(c)) { i++; continue; }
-    if (c === '/' && src[i + 1] === '/') { while (i < n && src[i] !== '\n') i++; continue; }
+    // (a // comment ends where JavaScript ends it: at a line feed, a carriage return, or U+2028 / U+2029, which are
+    // line ends to the engine too. Read on to the next \n, what follows one of those on the same line was code to
+    // the browser and a comment here: `// x<U+2028>fetch(…)` had no powers. `line` still counts \n alone: it's the
+    // index of the line held.js hashes, which splits on \n.)
+    if (c === '/' && src[i + 1] === '/') { while (i < n && !LINE_END.test(src[i])) i++; continue; }
     if (c === '/' && src[i + 1] === '*') {
       const end = src.indexOf('*/', i + 2);
       if (end < 0) throw new Error('unterminated comment');
@@ -316,7 +321,14 @@ function powersOf(code, { sites = [] } = {}) {
     if (t.v === 'reverse') return toks.slice(Math.max(0, k - 8), k).some((x, i, a) => x.v === 'split' && a[i + 2]?.t === 'str' && a[i + 2].v === '');
     return true;
   });
-  const could = (re) => decodes || [...cands].some((c) => re.test(c));
+  // (asked at every x[k]() and setAttribute(k, …): each pattern's answer worked out once)
+  const couldBe = new Map();
+  const could = (re) => {
+    if (decodes) return true;
+    const key = String(re);
+    if (!couldBe.has(key)) couldBe.set(key, [...cands].some((c) => re.test(c)));
+    return couldBe.get(key);
+  };
   const RISKY_NAMES = new RegExp(`^(${[...SENDS, ...ACTS, ...HIDDEN, 'eval', 'open', 'location', 'innerHTML', 'outerHTML', 'insertAdjacentHTML', 'src', 'href', 'action', 'srcdoc', 'setAttribute', 'createElement', 'write'].join('|')})$`);
 
   const isName = (t) => t && (t.t === 'id' || ((t.t === 'str' || (t.t === 'tpl' && !t.interp))));
@@ -326,16 +338,13 @@ function powersOf(code, { sites = [] } = {}) {
     const afterDot = prev && prev.t === 'p' && (prev.v === '.' || prev.v === '?.');
     // a computed member: x[ … ]
     if (t.t === 'p' && t.v === '[' && prev && ((prev.t === 'id' && !KEYWORDS_BEFORE_REGEX.has(prev.v) && !/^(of|in|const|let|var|yield|else|do|case)$/.test(prev.v)) || (prev.t === 'p' && (prev.v === ')' || prev.v === ']')))) {
-      // find the closing ]
-      let depth = 0, j = k;
-      for (; j < toks.length; j++) {
-        if (toks[j].t === 'p' && (toks[j].v === '[' || toks[j].v === '(' || toks[j].v === '{' || toks[j].v === '${')) depth++;
-        if (toks[j].t === 'p' && (toks[j].v === ']' || toks[j].v === ')' || toks[j].v === '}' || toks[j].v === '}$')) { depth--; if (!depth) break; }
-      }
-      const inner = toks.slice(k + 1, j);
-      const literal = inner.length === 1 && (inner[0].t === 'num' || inner[0].t === 'str' || (inner[0].t === 'tpl' && !inner[0].interp));
-      if (literal && inner[0].t !== 'num') {
-        classifyName(inner[0].v, inner[0].line, true, toks, j);
+      // its closing ] (asked of the one pass over the brackets, `walks`: walking there from each [ cost a deep
+      // nest its depth's square)
+      const j = walks(toks).code.under[k + 1];
+      const one = j - k - 1 === 1 ? toks[k + 1] : null;
+      const literal = !!one && (one.t === 'num' || one.t === 'str' || (one.t === 'tpl' && !one.interp));
+      if (literal && one.t !== 'num') {
+        classifyName(one.v, one.line, true, toks, j);
       } else if (!literal) {
         // x[k](…), x[k] = …, window[k]: harmless unless k could be a risky name (the code has such a
         // string, or makes strings TRIF can't read)
@@ -422,24 +431,13 @@ function powersOf(code, { sites = [] } = {}) {
       return;
     }
     if (v === 'assign' && called && member && ts[k - 2]?.v === 'Object') {
-      // Object.assign(target, { src: u }) sets target.src like img.src = u does; { [k]: v } could be any name
-      let depth = 0;
-      for (let j = k + 1; j < ts.length; j++) {
-        const x = ts[j];
-        if (depth === 2 && x.v === '[' && (ts[j - 1]?.v === '{' || ts[j - 1]?.v === ',')) { add('loads', 'Object.assign with a property name worked out at run time', line); break; }
-        if (['(', '[', '{', '${'].includes(x.v)) depth++;
-        if ([')', ']', '}', '}$'].includes(x.v)) { depth--; if (!depth) break; }
-        if (depth === 2 && ts[j - 1]?.v !== '.' && (x.t === 'id' || x.t === 'str') && ts[j + 1]?.v === ':' && (ts[j - 1]?.v === '{' || ts[j - 1]?.v === ',')) {
-          if (LOAD_PROPS.has(x.v) && !literalValue(ts, j + 2)) { add('loads', `Object.assign with ${x.v}`, line); break; }
-          if (/^(innerHTML|outerHTML|srcdoc)$/.test(x.v) || /^on[a-z]+$/.test(x.v) && x.v !== 'once') { add('hidden', `Object.assign with ${x.v}`, line); break; }
-        }
-      }
+      const f = assignFact(ts, k);
+      if (f) add(f[0], f[1], line);
       return;
     }
     if (v === 'setAttributeNS' && called) {
       // (namespace, name, value): the name second
-      let j = k + 2, depth = 0;
-      for (; j < ts.length; j++) { if (['(', '[', '{'].includes(ts[j].v)) depth++; if ([')', ']', '}'].includes(ts[j].v)) depth--; if (!depth && ts[j].v === ',') break; }
+      const j = walks(ts).comma(k + 2);
       const arg = ts[j + 1], comma = ts[j + 2];
       const name = arg && (arg.t === 'str' || (arg.t === 'tpl' && !arg.interp)) && comma && comma.v === ',' ? arg.v.toLowerCase().replace(/^xlink:/, '') : null;
       if (name === null) add('hidden', 'setAttributeNS with a name worked out at run time', line);
@@ -469,7 +467,9 @@ function powersOf(code, { sites = [] } = {}) {
     if (HTML_SINKS.has(v) && member && (assigned || called)) {
       if (v === 'write' || v === 'writeln') { if (ts[k - 2] && ts[k - 2].v === 'document') add('hidden', `document.${v}`, line); return; }
       // HTML from pieces worked out while running could hold an inline handler TRIF can't see
-      const start = assigned ? k + 2 : k + 2;
+      // (insertAdjacentHTML(where, html): the HTML is after the call's first comma)
+      let start = k + 2;
+      if (v === 'insertAdjacentHTML' && called) { const c = walks(ts).comma(k + 2); if (c < ts.length) start = c + 1; }
       if (!htmlIsSafe(ts, start)) add('hidden', `${v} with HTML built at run time`, line);
     }
   }
@@ -493,47 +493,120 @@ function literalValue(ts, k) {
   return !after || (after.t === 'p' && [';', ',', ')', '}', ']'].includes(after.v)) || after.t === 'id';
 }
 
+// The walks that ask where an expression or a bracket ends, answered from one pass over the tokens each, so a
+// large mod with one piece repeated many times reads in linear time. tests/powers-walks.test.js holds them to
+// plain walks over the same tokens.
+//   depths(ts): `before[k]`, the bracket depth before token k, and `under[k]`, the first token at or after k
+//   that takes the depth below before[k] (the closer of what k stands in), else the tokens' count. Only
+//   punctuation counts, a template's ${ and } with it: a string spelled like a bracket is a string. One reading
+//   of the brackets for all of them.
+function depths(ts) {
+  const typed = true, tpl = true;
+  const n = ts.length, before = new Int32Array(n + 1), under = new Int32Array(n + 1);
+  for (let j = 0; j < n; j++) {
+    const t = ts[j], v = t.v;
+    let d = 0;
+    if (!typed || t.t === 'p') {
+      if (v === '(' || v === '[' || v === '{' || (tpl && v === '${')) d = 1;
+      else if (v === ')' || v === ']' || v === '}' || (tpl && v === '}$')) d = -1;
+    }
+    before[j + 1] = before[j] + d;
+  }
+  const stack = [];
+  for (let m = n; m >= 0; m--) {
+    while (stack.length && before[stack[stack.length - 1]] >= before[m]) stack.pop();
+    under[m] = stack.length ? stack[stack.length - 1] - 1 : n;
+    stack.push(m);
+  }
+  return { before, under };
+}
+// The first of `at` (token numbers, rising) that is k or later, else `none`.
+function firstFrom(at, k, none) {
+  let lo = 0, hi = at ? at.length : 0;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (at[mid] < k) lo = mid + 1; else hi = mid; }
+  return lo < (at ? at.length : 0) ? at[lo] : none;
+}
+const WALKS = new WeakMap();
+function walks(ts) {
+  let w = WALKS.get(ts);
+  if (w) return w;
+  const n = ts.length;
+  const lazy = (name, make) => Object.defineProperty(w, name, { configurable: true, get() { const v = make(); Object.defineProperty(w, name, { value: v }); return v; } });
+  // the tokens of one kind at each depth: depth -> their numbers
+  const byDepth = (d, is) => { const m = new Map(); for (let j = 0; j < n; j++) if (is(ts[j])) { const k = d.before[j]; if (!m.has(k)) m.set(k, []); m.get(k).push(j); } return m; };
+  // from each token, the next one (itself counted) that `is`
+  const next = (is) => { const a = new Int32Array(n + 1); a[n] = n; for (let j = n - 1; j >= 0; j--) a[j] = is(ts[j], j) ? j : a[j + 1]; return a; };
+  const isSep = (t) => t.t === 'p' && (t.v === ';' || t.v === ',');
+  w = {
+    // where the expression that starts at k ends: the closer of the brackets it stands in, or a ; or , at its
+    // own depth, whichever comes first (else the tokens' count)
+    end(d, k) {
+      if (k >= n) return n;
+      return Math.min(d.under[k], firstFrom(w.codeSeps.get(d.before[k]), k, n));
+    },
+    // setAttributeNS's first argument's comma: the first , at the depth of token k, inside the brackets k stands
+    // in (the call's own: a later call's comma is no answer), else the count
+    comma(k) {
+      if (k >= n) return n;
+      const j = firstFrom(w.commas.get(w.code.before[k]), k, n);
+      return j < w.code.under[k] ? j : n;
+    },
+  };
+  lazy('code', () => depths(ts));
+  lazy('codeSeps', () => byDepth(w.code, isSep));
+  lazy('commas', () => byDepth(w.code, (t) => t.t === 'p' && t.v === ','));
+  lazy('url', () => next((t) => (t.t === 'str' || t.t === 'tpl') && /url\(|image-set\(|@import/i.test(t.v)));
+  lazy('unsafe', () => next((t, j) => {
+    if (t.t === 'tpl' && t.interp) {
+      // inside a tag (an unclosed <) at the point of a ${}: an attribute could be anything
+      const pieces = t.v.split('\u0000');
+      let inTag = false;
+      for (let p = 0; p < pieces.length - 1; p++) {
+        const lastOpen = pieces[p].lastIndexOf('<'), lastClose = pieces[p].lastIndexOf('>');
+        if (lastOpen >= 0 || lastClose >= 0) inTag = lastOpen > lastClose;
+        if (inTag) return true;
+      }
+    }
+    if (t.t === 'p' && t.v === '+') {
+      // literal + something worked out: only safe if the literal before isn't inside a tag
+      const s = ts[j - 1];
+      if (s && (s.t === 'str' || s.t === 'tpl') && s.v.lastIndexOf('<') > s.v.lastIndexOf('>')) return true;
+    }
+    return false;
+  }));
+  WALKS.set(ts, w);
+  return w;
+}
+
+// Object.assign(target, { src: u }) sets target.src like img.src = u does; { [k]: v } could be any name. What the
+// call at token k (`assign`) holds of that: [power, what was found], or null.
+// (the call's own brackets and the ones straight inside them: what's deeper is stepped over in one go, so a nest of
+// such calls is read once, not once for each call around it)
+function assignFact(ts, k) {
+  const { before, under } = walks(ts).code, base = before[k + 1], end = under[k + 2];
+  for (let j = k + 2; j < end; j++) {
+    const x = ts[j], depth = before[j] - base, after = before[j + 1] - base;
+    if (depth === 2 && x.t === 'p' && x.v === '[' && (ts[j - 1]?.v === '{' || ts[j - 1]?.v === ',')) return ['loads', 'Object.assign with a property name worked out at run time'];
+    if (depth === 2 && after === 3) { j = under[j + 1] - 1; continue; }
+    if (after === 2 && ts[j - 1]?.v !== '.' && (x.t === 'id' || x.t === 'str') && ts[j + 1]?.v === ':' && (ts[j - 1]?.v === '{' || ts[j - 1]?.v === ',')) {
+      if (LOAD_PROPS.has(x.v) && !literalValue(ts, j + 2)) return ['loads', `Object.assign with ${x.v}`];
+      if (/^(innerHTML|outerHTML|srcdoc)$/.test(x.v) || /^on[a-z]+$/.test(x.v) && x.v !== 'once') return ['hidden', `Object.assign with ${x.v}`];
+    }
+  }
+  return null;
+}
+
 // Within the expression starting at k (to the next ; at depth 0), any url( in a string or template
 function exprHasUrl(ts, k) {
-  let depth = 0;
-  for (let j = k; j < ts.length; j++) {
-    const t = ts[j];
-    if (t.t === 'p' && ['(', '[', '{', '${'].includes(t.v)) depth++;
-    if (t.t === 'p' && [')', ']', '}', '}$'].includes(t.v)) { if (!depth) return false; depth--; }
-    if (!depth && t.t === 'p' && (t.v === ';' || t.v === ',')) return false;
-    if ((t.t === 'str' || t.t === 'tpl') && /url\(|image-set\(|@import/i.test(t.v)) return true;
-  }
-  return false;
+  const w = walks(ts);
+  return w.url[Math.min(k, ts.length)] < w.end(w.code, k);
 }
 
 // HTML assigned or inserted: safe when it's only literals (and +), or a template whose pieces don't open
 // an attribute right where a ${} goes (`<b>${name}</b>` is fine; `<img src=${x}>` or `<a ${attr}>` isn't)
 function htmlIsSafe(ts, k) {
-  let depth = 0;
-  for (let j = k; j < ts.length; j++) {
-    const t = ts[j];
-    if (t.t === 'p' && ['(', '[', '{'].includes(t.v)) depth++;
-    if (t.t === 'p' && [')', ']', '}'].includes(t.v)) { if (!depth) return true; depth--; }
-    if (!depth && t.t === 'p' && (t.v === ';' || t.v === ',')) return true;
-    if (t.t === 'tpl' && t.interp) {
-      const pieces = t.v.split('\u0000');
-      for (let p = 0; p < pieces.length - 1; p++) {
-        // inside a tag (an unclosed <) at the point of a ${}: an attribute could be anything
-        const before = pieces.slice(0, p + 1).join('');
-        const lastOpen = before.lastIndexOf('<'), lastClose = before.lastIndexOf('>');
-        if (lastOpen > lastClose) return false;
-      }
-    }
-    if (t.t === 'p' && t.v === '+' ) {
-      // literal + something worked out: only safe if the literal before isn't inside a tag
-      const s = ts[j - 1];
-      if (s && (s.t === 'str' || s.t === 'tpl')) {
-        const lastOpen = s.v.lastIndexOf('<'), lastClose = s.v.lastIndexOf('>');
-        if (lastOpen > lastClose) return false;
-      }
-    }
-  }
-  return true;
+  const w = walks(ts);
+  return !(w.unsafe[Math.min(k, ts.length)] < w.end(w.code, k));
 }
 
 const ORDER = ['sends', 'acts', 'navigates', 'loads', 'hidden'];
@@ -562,4 +635,5 @@ function modSites(mod) {
   return [...out];
 }
 
-module.exports = { powersOf, modSites, tokenize, blanked };
+// (walks, assignFact, exprHasUrl, htmlIsSafe, forTests: for tests/powers-walks.test.js)
+module.exports = { powersOf, modSites, tokenize, blanked, walks, assignFact, exprHasUrl, htmlIsSafe, forTests: { literalValue, LOAD_PROPS } };

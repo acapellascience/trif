@@ -183,7 +183,8 @@ const sleepDefault = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * Capture `tab`. deps: {pageCall(tabId, func, args) → result (isolated world), stitch(shots, size) → dataUrl,
  * sleep?, now?, browser, family?, firefox?, checkUrl?(url) (throws when the copy may not show that URL: the run's
- * scope, TRIF off there), onProbe?(windowId, open, info), grants? (capturegrant.js: told which tabs captured or
+ * scope, TRIF off there), guard?(tabId) → release(lingerMs) (a run's copy: keeps that tab's page loads to the
+ * run's site until released; throws when it can't), onProbe?(windowId, open, info), grants? (capturegrant.js: told which tabs captured or
  * were refused), shortcut?() → TRIF's shortcut as the user's keyboard says it, or '', waitForGrant?(tab, {shortcut})
  * → {granted, waited (ms)} (without access to every site, a refused tab in front: wait for the user's click)}.
  * `force`: make a copy of a one-time link anyway.
@@ -299,9 +300,15 @@ async function captureCopy(api, tab, win, { full, showing, timeout }, deps) {
       throw new Error(`the copy of ${url} went to ${at || 'another page'}, so TRIF closed it: ${e?.message ?? e}`);
     }
   };
+  let release = null;
   try {
     if (!probe) throw new Error('the window TRIF opened for the copy has no tab');
     await api.tabs.update(probe.id, { muted: true }).catch(() => {});
+    // A run's copy: its page loads are kept to the run's site for as long as it's open (deps.guard: tablock.js
+    // guardNavigation, as for `trif open`), before the address is loaded. The address is the tab's, which the
+    // run's code can set (replaceState) to one of the site's that sends the page on to another site, with
+    // what the code read in it: checkCopy would see that only after the request had gone. No guard, no copy.
+    if (deps.guard) release = await deps.guard(probe.id);
     await api.tabs.update(probe.id, { url });
     // Loaded: complete, and no longer about:blank.
     for (;;) {
@@ -386,6 +393,7 @@ async function captureCopy(api, tab, win, { full, showing, timeout }, deps) {
   } finally {
     await api.windows.remove(created.id).catch(() => {});
     deps.onProbe?.(created.id, false);
+    if (release) try { await release(0); } catch { /* the rule went with the tab */ }
   }
 }
 

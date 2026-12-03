@@ -177,6 +177,9 @@ body.site-blocked .gate-title { color: var(--blocked); }
 .pl-phones .btn, .pl-pair .btn { flex: none; padding: 2px 10px; font-size: 12px; }
 .pl-connect { justify-self: start; }
 .pl-pair { display: grid; gap: 6px; justify-items: start; }
+/* (getting the phone app: its line under the button or the code, and its own code: phonelink.js, phoneapp.js) */
+.pl-app-line .link-btn { font-size: inherit; }
+.pl-app-link { font-size: 12px; }
 /* (not an icon: no outline. Never taller than what Settings shows at once, `.settings` max-height, so a short
    window still has the whole code in view for the camera) */
 .pl-qr { display: block; width: min(100%, 220px, max(55vh - 40px, 150px)); height: auto; border-radius: 6px; stroke: none; }
@@ -742,6 +745,11 @@ body:is(.site-off, .no-site) .robotless-line { display: none; }
 .mod-facts .facts-diff .add { color: var(--ok, #2f9e6e); }
 .mod-facts .facts-diff .del { color: var(--bad); }
 .mod-facts .facts-diff .gap, .mod-facts .facts-diff .ctx { color: var(--muted); }
+/* A character in a mod's code that shows nothing or changes the direction of what's shown (sidepanel.js codeNodes,
+   invisibles.js): a small muted badge with its short name; the code point is its title. Its letters are content,
+   so copying the code leaves them out, and it's isolated so nothing around it is reordered. */
+.inv { display: inline-block; margin: 0 1px; padding: 0 3px; border: 1px solid var(--faint); border-radius: 3px; color: var(--muted); font: 600 0.72em/1.35 ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.02em; vertical-align: 0.08em; white-space: nowrap; unicode-bidi: isolate; direction: ltr; user-select: none; cursor: default; }
+.inv::before { content: attr(data-l); }
 
 /* Groups: how TRIF runs the mods below each heading ("Rules", "Page scripts"), with a switch for this site */
 .mod-list li.mod-group { padding: 14px 0 3px; border-top: 0; }

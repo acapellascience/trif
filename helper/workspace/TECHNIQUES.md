@@ -31,10 +31,10 @@ Don't disguise code to dodge the reader: that gets it held as code TRIF can't ch
   new ones to the user, so catch what you expect.
 - `window.trif?.expect(selector)` once at the start: TRIF flags the mod as maybe broken if that stops
   appearing.
-- What your code loads or sends from the page follows its Content Security Policy (`fetch`, XHR, sockets,
-  images, iframes): x.com blocks a `fetch` to any other server. For another server's data, a boxed mod with
-  the `load` power (BOXED.md). A block is a console message (a blocked `fetch` rejects with a TypeError);
-  listen for `securitypolicyviolation` to see it.
+- **The page's Content Security Policy** doesn't stop your code, but what it loads or sends from the page
+  follows it (`fetch`, XHR, WebSocket, images, iframes, inline `<script>`): x.com blocks a `fetch` to any other
+  server. For another server's data, a boxed mod with the `load` power (BOXED.md). A blocked load is a console
+  message (a blocked `fetch` rejects); listen for `securitypolicyviolation` to see them.
 - Sites with Trusted Types throw on `innerHTML = '…'`: build with `createElement` and `textContent`.
 
 ## Techniques, most robust first

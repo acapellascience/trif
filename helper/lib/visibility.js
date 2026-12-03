@@ -12,7 +12,7 @@
 //   sensitive  the sensitive list's patterns (a host and its subdomains, or `*` in a label: `*bank*`)
 // The rule is here. A run without it (an older extension) sees every site's mods, as before.
 
-const { scopeOf, hostInScope, phoneBase } = require('./scope');
+const { scopeOf, inSite, phoneBase } = require('./scope');
 
 const SITE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const PATTERN = /^[a-z0-9*-]+(\.[a-z0-9*-]+)*$/;
@@ -72,11 +72,42 @@ function hiddenFrom({ scope, splits = [], visibility = null } = {}) {
     const base = clean(phoneBase(clean(key)));
     if (base && base !== 'all-sites' && SITE.test(base)) {
       const site = scopeOf(base, splits);
-      hide = !(runSite && hostInScope(runSite, site)) && !readableByOthers(site, vis);
+      hide = !(runSite && inSite(runSite, site)) && !readableByOthers(site, vis);
     }
     memo.set(key, hide);
     return hide;
   };
 }
 
-module.exports = { cleanVisibility, patternMatches, readableByOthers, hiddenFrom };
+// ---- "Agent on this site" (extension/agentsites.js), for a run the panel doesn't start: one from a paired phone
+// (phonelink/remote.js). The extension says the user's choices with its other site settings (host.js
+// `modsApplied`, `siteSettings`; sitecombos.js keeps them per browser); the rule is agentLevel's, here again.
+
+const AGENT_LEVELS = ['off', 'look', 'run'];
+/** {site: level} as a browser says the user's choices, cleaned (agentsites.js normalizeAgentSites), or null without one. */
+function cleanAgentSites(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const [k, l] of Object.entries(v).slice(0, 5000)) { const s = clean(k); if (s && /^[a-z0-9.-]+$/.test(s) && s.includes('.') && AGENT_LEVELS.includes(l)) out[s] = l; }
+  return out;
+}
+
+/**
+ * A host's level, 'off' | 'look' | 'run' | 'ask', as agentsites.js agentLevel gives it: the user's choice for
+ * the host itself; then the sensitive list (off); then their choice for a parent name in the same site; then ask.
+ * `sites`: cleanAgentSites; `sensitive`: the sensitive list's patterns (a visibility's).
+ */
+function agentLevelFor(host, { sites = {}, sensitive = [] } = {}) {
+  const site = clean(host);
+  if (!site) return 'ask';
+  if (sites && AGENT_LEVELS.includes(sites[site])) return sites[site];
+  if ((sensitive || []).some((p) => patternMatches(p, site))) return 'off';
+  const labels = site.split('.');
+  for (let i = 1; i < labels.length - 1; i++) {
+    const parent = labels.slice(i).join('.');
+    if (sites && AGENT_LEVELS.includes(sites[parent]) && inSite(site, parent)) return sites[parent];
+  }
+  return 'ask';
+}
+
+module.exports = { cleanVisibility, patternMatches, readableByOthers, hiddenFrom, cleanAgentSites, agentLevelFor };

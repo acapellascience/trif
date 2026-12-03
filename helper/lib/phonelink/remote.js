@@ -31,7 +31,7 @@ const P = require('../paths');
 const { remoteScope, toolRequest, writeToolShot, REMOTE_TOOLS, AWAY, SHOT_MAX } = require('./remoterun');
 const { ownTwin } = require('../stage');
 const { parseHeader } = require('../mods');
-const { splitsOf } = require('../sitecombos');
+const { splitsOf, agentOffAt } = require('../sitecombos');
 
 const KEEP_MS = 7 * 24 * 3600 * 1000; // (a kept run, after it ended)
 const MAX_EVENTS = 4000; // (kept per run; beyond it the oldest go, the run's end never)
@@ -264,7 +264,10 @@ class Remote {
     this._prune();
     const ws = this.getWorkspace();
     const splits = splitsOf(ws.home);
-    const { scope } = remoteScope(msg.url, splits); // (`bad-url`)
+    const { scope, host } = remoteScope(msg.url, splits); // (`bad-url`)
+    // "Agent on this site: Off" on this computer holds for a phone's run too (Tim, 2026-11-22): the helper's
+    // own word, from what the browsers last said (sitecombos.js agentOffAt), never the phone's.
+    const agentOff = agentOffAt(ws.home, host);
     if (this._of(phone.id).filter((r) => !r.done).length >= MAX_LIVE) throw fail('busy', 'this computer is already working on as many pages as it takes from one phone');
     const shot = msg.shot === undefined || msg.shot === null ? undefined : decodeShot(msg.shot);
     // A conversation to go on with: only one that a run of this phone's, in the same phone twin, ended with.
@@ -273,7 +276,7 @@ class Remote {
     const width = Number.isInteger(msg.width) ? msg.width : (session.hello && session.hello.device.width) || undefined;
     let started;
     try {
-      started = this.runs.startRemote({ phone, splits, sessionId, agent: agent.id, model: agent.model }, { url: msg.url, prompt: msg.prompt, page: msg.page, shot, width });
+      started = this.runs.startRemote({ phone, splits, sessionId, agent: agent.id, model: agent.model, ...(agentOff ? { agentLevel: 'off' } : {}) }, { url: msg.url, prompt: msg.prompt, page: msg.page, shot, width });
     } catch (e) {
       if (e && e.code) throw e;
       if (/^already working on /.test(e.message)) throw fail('busy', 'this computer is already working on that site');
@@ -290,7 +293,8 @@ class Remote {
     const mine = this._of(phone.id);
     for (const old of mine.filter((r) => r.done).slice(0, Math.max(0, mine.length - MAX_KEPT))) this._forget(old);
     this._write(rec);
-    return { t: 'run.started', runId: rec.runId };
+    // (`agentOff`: the page copy and the screenshot weren't taken, and the run can't ask the phone for the page)
+    return { t: 'run.started', runId: rec.runId, ...(agentOff ? { agentOff: true } : {}) };
   }
 
   _stop(session, msg) {

@@ -4,7 +4,7 @@
 // See docs/PROTOCOL.md, "Side panel and agent runs".
 
 import { SEE_TAB_TITLE, seeTabWhere } from './capturegrant.js';
-import { siteForUrl, modAppliesTo, modSites, isMultiSite, offOnSite, normalizeOffSites, scopeFor, hostInScope, limitToSites, withOffSites, modGroup, GROUPS, GROUP_NAMES, groupWord, groupOffOn, offSitesFor, normalizeGroupsOff, FIREFOX, SAFARI, BROWSER, setBrowser, SETUP_COMMAND, RESETUP_COMMAND, PHONE_PREFIX, isPhoneMod,
+import { siteForUrl, modAppliesTo, modSites, isMultiSite, offOnSite, normalizeOffSites, scopeFor, hostInScope, inSite, limitToSites, withOffSites, modGroup, GROUPS, GROUP_NAMES, groupWord, groupOffOn, offSitesFor, normalizeGroupsOff, FIREFOX, SAFARI, BROWSER, setBrowser, SETUP_COMMAND, RESETUP_COMMAND, PHONE_PREFIX, isPhoneMod,
   SITE_ACCESS, siteOrigins, siteState, hasSiteAccess, sensitiveSites, splitForPage,
   normalizeModOrder, orderMods, moveId, setModOrder,
   normalizeSettings, normalizePicks, siteSettings, withoutModel, panelQuery, panelWindowBounds, rememberScreen,
@@ -13,6 +13,8 @@ import { setMarkdown, unwrapMarkdown } from './markdown.js';
 import { createLogin } from './login.js';
 import { agentLevel, agentSiteOf, sensitiveList, modsReadable, modsSiteOf } from './agentsites.js';
 import { modIcons, levelWords, modLevel } from './modlevel.js';
+import { ALLOW_WAIT_MS, changedUnderHand } from './approvalguard.js';
+import { splitInvisible } from './invisibles.js';
 import { iconSvg } from './icons.js';
 import { loadExplain, term, warningByLine, moreText } from './explain.js';
 import { modSwitch, syncSwitches, shownEnabled, switchError, enabledIn, onSwitchChange } from './modswitch.js';
@@ -72,7 +74,7 @@ const ui = {
   autoUpdate: $('#auto-update'), watchDownloads: $('#watch-downloads'), downloadsNote: $('#downloads-note'), downloadOffer: $('#download-offer'), pauseAll: $('#pause-all'), pausedAll: $('#paused-all'), updateNote: $('#update-note'), modsFeedNote: $('#mods-feed-note'), update: $('#update'),
   starter: $('#starter'), starterList: $('#starter-list'), starterErr: $('#starter-err'),
   siteStarter: $('#site-starter'), siteStarterLink: $('#site-starter-link'), siteStarterErr: $('#site-starter-err'),
-  notice: $('#notice'), paused: $('#paused'), tabLock: $('#tab-lock'), mods: $('#mods'), modsCount: $('#mods-count'), modList: $('#mod-list'), modsReviewNote: $('#mods-review-note'), modsLive: $('#mods-live'),
+  notice: $('#notice'), twin: $('#twin'), paused: $('#paused'), tabLock: $('#tab-lock'), mods: $('#mods'), modsCount: $('#mods-count'), modList: $('#mod-list'), modsReviewNote: $('#mods-review-note'), modsLive: $('#mods-live'),
   chat: $('#chat'), empty: $('#empty'), messages: $('#messages'), working: $('#working'), queue: $('#queue'),
   seeTab: $('#see-tab'), seeTabTitle: $('#see-tab-title'), seeTabWhere: $('#see-tab-where'),
 
@@ -180,7 +182,7 @@ function openTab(props) {
 // bar already says what that sync did, after Sync now)
 const phoneLink = createPhoneLink({
   request,
-  changed: () => { renderPhoneLink($('#phone-link'), phoneLink, { addMore }); renderPhoneSync(); },
+  changed: () => { renderPhoneLink($('#phone-link'), phoneLink, { addMore, openUrl: (url) => openTab({ url }) }); renderPhoneSync(); },
   synced: (text) => { if (text && !(phoneLink.state.asked && ui.phoneSync && !ui.phoneSync.hidden)) showToast(text); },
 });
 
@@ -556,7 +558,7 @@ function breakCard(li, m) {
   li.append(acts);
 }
 
-// (the strings: docs/CLICKJACK-STRINGS.md, awaiting Tim)
+// (the strings: docs/CLICKJACK-STRINGS.md, approved 11-23)
 function clickjackCard(li, m) {
   li.classList.add('break-card');
   const acts = el('div', 'break-actions');
@@ -591,8 +593,9 @@ const both = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and $
 /** The card's words for an agent: settingsName is "Codex" or "Claude Code". */
 function sandboxCardText(m) {
   const who = m.settingsName || m.name || 'Your agent';
-  // Never another agent by name (the list keeps growing). No personal login for the open model (codex-oss).
-  const other = m.agent === 'codex-oss' ? 'Another agent works' : `A personal ${who} login, or another agent, works`;
+  // Never another agent by name (the list keeps growing). No personal login for the open model (codex-oss), nor
+  // when the settings are on this computer (`machine`: Codex's managed files, which apply to every login).
+  const other = m.agent === 'codex-oss' || m.machine === true ? 'Another agent works' : `A personal ${who} login, or another agent, works`;
   return {
     title: `Your organization’s ${who} settings replace TRIF’s sandbox.`,
     text: `${who} would run under your company’s settings instead of TRIF’s sandbox. Those settings may let it do more than TRIF allows, or less (some companies’ settings stop it writing mods or reaching TRIF, and then chats can’t work). ${other} with TRIF’s sandbox.`,
@@ -831,6 +834,7 @@ function render() {
   renderFaces(problem, agentInfo);
   renderPausedAll();
   renderNotice({ helperOk, agentInfo, anyAgent });
+  renderTwin();
   renderUpdate();
   renderMods();
   renderStarter();
@@ -1060,7 +1064,7 @@ function renderTabLock() {
     const t = view.tab;
     if (!t) return;
     let away = true;
-    try { away = !hostInScope(new URL(t.url || '').hostname, lock.site); } catch { /* no URL: away */ }
+    try { away = !inSite(new URL(t.url || '').hostname, lock.site); } catch { /* no URL: away */ }
     (away && /^https?:/.test(lock.url) ? chrome.tabs.update(t.id, { url: lock.url }) : chrome.tabs.reload(t.id)).catch(() => {});
   });
   n.replaceChildren(line('Posting is paused: your agent ran code here.', 'Your agent ran code in this page, so TRIF has blocked anything here from posting, sending or saving as you, or opening other sites, until the page reloads. Reading, scrolling, clicks and mods work as usual.'), reload);
@@ -2050,7 +2054,7 @@ function factsBox(m, info, kind) {
     showCode.disabled = true;
     try {
       const r = await request({ type: 'mod.code', id: m.id });
-      shown.textContent = r.code + (r.truncated ? '\n…' : '');
+      shown.replaceChildren(...codeNodes(r.code + (r.truncated ? '\n…' : '')));
       shown.hidden = false;
       showCode.textContent = 'Hide code';
     } catch (e) { rowError(m.id, String(e?.message ?? e)); } finally { showCode.disabled = false; }
@@ -2063,7 +2067,7 @@ function factsBox(m, info, kind) {
     showDiff.disabled = true;
     try {
       const r = await request({ type: 'mod.diff', id: m.id });
-      diffView.replaceChildren(...r.lines.map((l) => el('span', l.t === '+' ? 'add' : l.t === '-' ? 'del' : l.t === '…' ? 'gap' : 'ctx', `${l.t === '…' ? '…' : l.t} ${l.s}\n`)));
+      diffView.replaceChildren(...r.lines.map(diffLine));
       diffView.hidden = false;
       showDiff.textContent = 'Hide what changed';
     } catch (e) { rowError(m.id, String(e?.message ?? e)); } finally { showDiff.disabled = false; }
@@ -2311,7 +2315,7 @@ function closeAgentAsk() {
 // Not now (and × and Esc). Several waiting: "1 of N", one after another. It opens when a hold first appears,
 // or when the panel opens with something waiting; after Not now, only a new hold opens it again: the rows say
 // "on hold" and the badge at the top ("N waiting") reopens it.
-const approval = { queue: [], at: 0, seen: new Set(), done: new Set(), dialog: null, parts: null, shownKey: null };
+const approval = { queue: [], at: 0, seen: new Set(), done: new Set(), dialog: null, parts: null, shownKey: null, allowAt: 0, allowTimer: null };
 // (a group: several mods one side-panel run made or changed, waiting together: one card, groupHolds)
 const holdKey = (m) => (m.group ? m.group.map(holdKey).join('|') : `${m.id}@${(m.held || m.pending)?.hash || ''}`);
 const holdOf = (m) => (m.group ? holdOf(m.group[0]) : m.held || m.pending);
@@ -2408,7 +2412,7 @@ function approvalDialog() {
   });
   document.body.append(d);
   approval.dialog = d;
-  approval.parts = { count, name, chip, where, lead, facts, together, group, siteBox, note, claim, err, codeBox, allow, show, reject, later };
+  approval.parts = { x, count, name, chip, where, lead, facts, together, group, siteBox, note, claim, err, codeBox, allow, show, reject, later };
   return approval.parts;
 }
 
@@ -2453,11 +2457,23 @@ function closeApproval() {
 
 // Not now: the next one waiting, or close (the rows and the badge keep it findable)
 function notNow() {
-  if (approval.at + 1 < approval.queue.length) { approval.at++; renderApproval(); return; }
+  if (approval.at + 1 < approval.queue.length) { approval.at++; renderApproval({ asked: true }); return; }
   closeApproval();
 }
 
-function renderApproval() {
+// Allow, a moment after the open card came to show something else (approvalguard.js): off until then, the
+// focus on × (Not now), so a click or an Enter already on its way can't allow what the person hasn't seen.
+function allowAfter(P, later) {
+  clearTimeout(approval.allowTimer);
+  approval.allowAt = later ? Date.now() + ALLOW_WAIT_MS : 0;
+  if (!later) return;
+  P.allow.disabled = true;
+  P.x.focus();
+  approval.allowTimer = setTimeout(() => { P.allow.disabled = false; }, ALLOW_WAIT_MS);
+}
+
+// asked: the person asked for the next one (Not now)
+function renderApproval({ asked = false } = {}) {
   const P = approvalDialog();
   const m = approval.queue[approval.at];
   if (!m) { closeApproval(); return; }
@@ -2470,6 +2486,7 @@ function renderApproval() {
   // combination with another mod was approved on that one's card)
   const needsNow = JSON.stringify(m.group ? m.group.map((x) => holdOf(x).needs || []) : info.needs || []);
   if (approval.shownKey === key && approval.shownNeeds === needsNow) return;
+  const later = changedUnderHand({ open: !!approval.dialog.open, asked, shown: approval.shownKey ? { key: approval.shownKey, needs: approval.shownNeeds } : null, next: { key, needs: needsNow } });
   approval.shownKey = key;
   approval.shownNeeds = needsNow;
   approval.dialog.dataset.mod = m.id;
@@ -2482,7 +2499,7 @@ function renderApproval() {
   const tiers = (m.group || [m]).map(groupOf);
   approval.dialog.dataset.group = ['page', 'sandboxed', 'rules'].find((g) => tiers.includes(g));
   P.together.classList.remove('ap-free');
-  if (m.group) { renderGroup(P, m); return; }
+  if (m.group) { renderGroup(P, m); allowAfter(P, later); return; }
   P.name.textContent = m.name || m.id;
   const k = m.rules ? ['style', 'Style mod'] : m.sandboxed ? ['boxed', 'Boxed mod'] : ['free', 'Free mod'];
   P.chip.className = `ap-chip ${k[0]}`;
@@ -2551,6 +2568,7 @@ function renderApproval() {
   // (a boxed mod this browser can't give its powers to (the load power in Safari: lib.js sandboxFallback): no Allow)
   P.allow.hidden = kind === 'sandbox' && !!info.cant;
   for (const b of [P.allow, P.show, P.reject]) b.disabled = false;
+  allowAfter(P, later);
 }
 
 // One card for the mods one side-panel run made or changed: each mod's lines under its name, with Show code (the
@@ -2617,10 +2635,10 @@ async function toggleApprovalCode() {
   try {
     if (pending) {
       const r = await request({ type: 'mod.diff', id: m.id });
-      P.codeBox.replaceChildren(...r.lines.map((l) => el('span', l.t === '+' ? 'add' : l.t === '-' ? 'del' : l.t === '…' ? 'gap' : 'ctx', `${l.t === '…' ? '…' : l.t} ${l.s}\n`)));
+      P.codeBox.replaceChildren(...r.lines.map(diffLine));
     } else {
       const r = await request({ type: 'mod.code', id: m.id });
-      P.codeBox.textContent = r.code + (r.truncated ? '\n…' : '');
+      P.codeBox.replaceChildren(...codeNodes(r.code + (r.truncated ? '\n…' : '')));
     }
     P.codeBox.hidden = false;
     P.show.textContent = pending ? 'Hide what changed' : 'Hide code';
@@ -2631,6 +2649,9 @@ async function decideApproval(type) {
   const P = approval.parts;
   const m = approval.queue[approval.at];
   if (!m) return;
+  // (the card came to show this a moment ago: not allowed yet, whatever state the button is in)
+  if (type === 'mod.approve' && Date.now() < approval.allowAt) return;
+  clearTimeout(approval.allowTimer); // (the buttons are this decision's now)
   const info = holdOf(m);
   // (the load power: the browser's access to the sites it loads from, asked for now, in the click (the browser
   // asks only within one); its usual per-site prompt, nothing asked when it's there already)
@@ -3013,7 +3034,8 @@ function renderCode(box, text) {
     const parts = t.split('\n');
     parts.forEach((part, i) => {
       if (i > 0) { line = codeLine('l', '', source[lines.length]); lines.push(line); }
-      if (part) line.firstChild.append(cls ? el('span', `t${cls}`, part) : document.createTextNode(part));
+      if (!part) return;
+      if (cls) { const sp = el('span', `t${cls}`); sp.append(...codeNodes(part)); line.firstChild.append(sp); } else line.firstChild.append(...codeNodes(part));
     });
   }
   box.replaceChildren(...lines);
@@ -3027,8 +3049,35 @@ function codeLine(cls, text, source = text, extra = 0) {
   const line = el('span', cls);
   const lead = /^[ \t]*/.exec(source || '')[0];
   line.style.setProperty('--ind', `${[...lead].reduce((n, c) => n + (c === '\t' ? 2 : 1), 0) + extra}ch`);
-  line.append(el('span', 'lc', text));
+  const lc = el('span', 'lc');
+  lc.append(...codeNodes(text));
+  line.append(lc);
   return line;
+}
+
+/**
+ * A mod's text as the panel draws it, in Show code and the diffs: itself, but for the characters that show
+ * nothing or change the order text is shown in (direction overrides, zero-width characters, U+2028, controls:
+ * invisibles.js). Each of those is a small badge with its usual short name, its code point on hover; the
+ * character itself never goes into the page, so it can't hide or reorder the code around it: the code as read
+ * must be the code that runs. The badge's letters are CSS's, so copying the code
+ * doesn't copy them.
+ */
+function codeNodes(text) {
+  return splitInvisible(text).map((p) => {
+    if (!p.mark) return document.createTextNode(p.text);
+    const b = el('span', 'inv');
+    b.dataset.l = p.label;
+    b.title = p.mark;
+    b.setAttribute('aria-label', p.mark);
+    return b;
+  });
+}
+// (a diff's line, as the row's and the approval card's show it)
+function diffLine(l) {
+  const sp = el('span', l.t === '+' ? 'add' : l.t === '-' ? 'del' : l.t === '…' ? 'gap' : 'ctx');
+  sp.append(...codeNodes(`${l.t === '…' ? '…' : l.t} ${l.s}\n`));
+  return sp;
 }
 
 // Long lines wrap in the code card (on by default; the ⋯ menu's Wrap lines, remembered in this browser)
@@ -4771,6 +4820,38 @@ ui.modelCustom.addEventListener('change', () => { clearTimeout(modelTimer); save
 $('#setup-link').addEventListener('click', (e) => { e.preventDefault(); openSetup(); });
 mountOpenModel({ request, onChange: async () => { await forgetModelPicks('codex-oss'); loadModels('codex-oss', true); }, changed: () => render() });
 
+// ---- TRIF installed twice -----------------------------------------------------------------------
+// The unpacked TRIF and the Web Store's in one profile (background.js, twins.js): the unpacked one runs
+// mods only where the store's doesn't yet. Both panels say to remove the unpacked one.
+
+function renderTwin() {
+  const n = ui.twin;
+  const t = view.status?.twin || null;
+  const key = JSON.stringify(t);
+  if (n.dataset.key === key) return;
+  n.dataset.key = key;
+  n.hidden = !t;
+  if (!t) { n.replaceChildren(); return; }
+  const actions = el('p', 'actions');
+  let text;
+  if (t.me === 'unpacked') {
+    text = 'You also have TRIF from the Chrome Web Store. It runs your mods on the sites you’ve turned on there, and this copy (loaded unpacked) runs them on the rest. Turn your sites on there, then remove this copy.';
+    actions.append(button('Remove this copy', 'primary', removeThisCopy));
+  } else {
+    text = t.otherRunning
+      ? 'TRIF is also loaded unpacked in Chrome. It runs your mods on the sites you haven’t turned on here yet. Once they’re on here, remove it.'
+      : 'TRIF is also loaded unpacked in Chrome. It doesn’t run any mods now: remove it.';
+    actions.append(button('Show it', 'primary', () => openTab({ url: `chrome://extensions/?id=${t.other}` })));
+  }
+  n.replaceChildren(el('p', 'title', 'TRIF is installed twice'), el('p', null, text), actions);
+}
+
+function removeThisCopy() {
+  // (Chrome asks first; without chrome.management, its extensions page)
+  if (typeof chrome.management?.uninstallSelf === 'function') chrome.management.uninstallSelf({ showConfirmDialog: true }).catch(() => {});
+  else openTab({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
+}
+
 // ---- updates ------------------------------------------------------------------------------------
 // The helper checks for a newer TRIF (helper/lib/update.js) and its summary rides on the status. The
 // panel offers it (Update installs it, then the extension reloads onto it), says so after the reload, and
@@ -4811,7 +4892,10 @@ function renderUpdate() {
     if (!u.canInstall && u.why) parts.push(el('p', 'note', u.why));
   } else if (done) {
     n.classList.add('ok');
-    parts.push(el('p', 'title', `TRIF updated to ${done.to}`));
+    // (from the Web Store, the extension updates on the store's schedule: only the helper did here)
+    const store = u?.extensionUpdates === 'store';
+    parts.push(el('p', 'title', store ? `TRIF’s helper updated to ${done.to}` : `TRIF updated to ${done.to}`));
+    if (store && view.status?.version !== done.to) parts.push(el('p', 'note', 'The extension itself updates from the Chrome Web Store.'));
     const actions = el('p', 'actions');
     if (done.notes) actions.append(notesToggle(n, done.notes));
     actions.append(button('OK', null, () => request({ type: 'update.dismiss' }).catch(() => {})));
@@ -4832,21 +4916,33 @@ function notesToggle(container, notes) {
   });
 }
 
+// Settings' update line. `u.noFeedSince` (helper/lib/update.js summary): checks have failed for eight weeks
+// since a feed last verified, at that time. Then the line says since when, before why the last check failed:
+// a feed that stops coming (taken away, or an old one served again) mustn't read as "up to date" for ever.
+// (The date as the panel's other one is, History's in Show code, without the time of day.)
+function updateStatusText(u, connected, busy) {
+  if (!connected || !u) return connected ? '' : 'Update settings appear once the helper is connected.';
+  if (busy === 'checking') return `TRIF ${u.current}. Checking for updates…`;
+  if (!u.canInstall) return `TRIF ${u.current}. ${u.why || ''}`;
+  if (u.available) return `TRIF ${u.current} (${u.latest} is available).`;
+  if (u.error) {
+    const since = Number.isFinite(u.noFeedSince) ? `No update feed seen since ${new Date(u.noFeedSince).toLocaleDateString(undefined, { dateStyle: 'medium' })}, so TRIF can’t tell if there’s an update. ` : '';
+    return `TRIF ${u.current}. ${since}Couldn’t check for updates: ${u.error}`;
+  }
+  return `TRIF ${u.current}${u.latest ? ', up to date' : ''}.`;
+}
+
 function renderUpdateSettings(u) {
   const connected = !!view.status?.helper?.connected;
   ui.autoUpdate.checked = !!u?.auto;
   ui.autoUpdate.disabled = !connected || !u || !u.canInstall || !!view.updateBusy;
-  let text = '';
-  if (!connected || !u) text = connected ? '' : 'Update settings appear once the helper is connected.';
-  else if (view.updateBusy === 'checking') text = `TRIF ${u.current}. Checking for updates…`;
-  else if (!u.canInstall) text = `TRIF ${u.current}. ${u.why || ''}`;
-  else if (u.available) text = `TRIF ${u.current} (${u.latest} is available).`;
-  else if (u.error) text = `TRIF ${u.current}. Couldn’t check for updates: ${u.error}`;
-  else text = `TRIF ${u.current}${u.latest ? ', up to date' : ''}.`;
+  const text = updateStatusText(u, connected, view.updateBusy);
+  // (Update installs the helper; the Web Store's extension updates on the store's schedule)
+  const line = connected && u?.extensionUpdates === 'store' ? `${text} The extension updates from the Chrome Web Store.` : text;
   renderModsFeedNote(connected ? u : null);
-  if (ui.updateNote.dataset.text === text) return;
-  ui.updateNote.dataset.text = text;
-  ui.updateNote.replaceChildren(text);
+  if (ui.updateNote.dataset.text === line) return;
+  ui.updateNote.dataset.text = line;
+  ui.updateNote.replaceChildren(line);
   if (connected && u && u.source && !view.updateBusy) {
     const check = el('a', null, 'Check now');
     check.href = '#';

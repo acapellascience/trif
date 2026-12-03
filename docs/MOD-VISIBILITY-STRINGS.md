@@ -1,5 +1,7 @@
 # "Chats on other sites can read this site's mods": the words people see (drafts for Tim)
 
+**Approved 11-23 (functional copy, Tim delegated)**: every string below.
+
 What it is: each side-panel chat can read every other site's mods (never change them), so the agent knows what
 its change will meet. Per site, you can keep a site's mods out of other sites' chats. On by default; off by
 default for a sensitive site (email, banking, passwords...). How it works: docs/STAGING.md "Other sites' mods".

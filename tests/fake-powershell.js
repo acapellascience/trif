@@ -87,39 +87,76 @@ function makeFakePowerShell(dir) {
 
 /**
  * A fake reg.exe as a spawnSync stand-in (win/registry.js's `run` option): keys in a Map, every call in
- * `calls`. Answers like reg.exe: `add <key> /ve /t REG_SZ /d <v> /f`, `query <key> /ve`, `export <key> <file> /y`
- * (a UTF-16 .reg file, as reg.exe writes), `delete <key> /f`.
+ * `calls`. Answers like reg.exe: `add <key> /ve /t REG_SZ /d <v> /f`, `query <key> /ve`, `query <key>` (its
+ * subkeys, by their full names), `export <key> <file> /y` (a UTF-16 .reg file, as reg.exe writes, with the
+ * default value and any named ones), `delete <key> /f`. Named values: `setValue(key, name, type, data)`, type
+ * 'REG_SZ', 'REG_EXPAND_SZ' (exported as hex(2), over several lines) or 'REG_DWORD'. HKLM\SOFTWARE and
+ * HKCU\SOFTWARE are always there. `deny(key)`: any call on it is "Access is denied"; `broken = true`: reg.exe
+ * can't be started at all.
  */
 function makeFakeReg({ label = '(Default)' } = {}) {
   const keys = new Map();
+  const named = new Map(); // key -> Map(name -> {type, data})
+  const denied = new Set();
   const calls = [];
+  const fake = { broken: false };
+  const LONG = { hkcu: 'HKEY_CURRENT_USER', hklm: 'HKEY_LOCAL_MACHINE' };
+  const longName = (key) => key.replace(/^(HKCU|HKLM)(?=\\|$)/i, (h) => LONG[h.toLowerCase()]);
+  const known = () => [...new Set([...keys.keys(), ...named.keys(), 'hklm\\software', 'hkcu\\software'])];
+  const exists = (k) => known().some((x) => x === k || x.startsWith(k + '\\'));
+  const notFound = { status: 1, stdout: '', stderr: 'ERROR: The system was unable to find the specified registry key or value.\r\n' };
   const run = (file, args) => {
     calls.push({ file, args });
+    if (fake.broken) return { error: new Error('spawnSync reg.exe EACCES'), status: null, stdout: '', stderr: '' };
     const [op, key] = args;
     const k = key.toLowerCase();
+    if ([...denied].some((d) => k === d || k.startsWith(d + '\\'))) return { status: 1, stdout: '', stderr: 'ERROR: Access is denied.\r\n' };
     if (op === 'add') {
       const v = args[args.indexOf('/d') + 1];
       keys.set(k, v);
       return { status: 0, stdout: 'The operation completed successfully.\r\n', stderr: '' };
     }
+    if (op === 'query' && !args.includes('/ve')) {
+      if (!exists(k)) return notFound;
+      const subs = new Set();
+      for (const x of known()) if (x.startsWith(k + '\\')) subs.add(x.slice(k.length + 1).split('\\')[0]);
+      const orig = (sub) => { const full = [...keys.keys(), ...named.keys()].find((x) => x.startsWith(`${k}\\${sub}`)); return full ? full.slice(k.length + 1).split('\\')[0] : sub; };
+      return { status: 0, stdout: `\r\n${[...subs].map((sub) => `${longName(key)}\\${orig(sub)}`).join('\r\n')}\r\n`, stderr: '' };
+    }
     if (op === 'query') {
-      if (!keys.has(k)) return { status: 1, stdout: '', stderr: 'ERROR: The system was unable to find the specified registry key or value.\r\n' };
+      if (!keys.has(k)) return notFound;
       return { status: 0, stdout: `\r\n${key}\r\n    ${label}    REG_SZ    ${keys.get(k)}\r\n\r\n`, stderr: '' };
     }
     if (op === 'export') {
-      if (!keys.has(k)) return { status: 1, stdout: '', stderr: 'ERROR: The system was unable to find the specified registry key or value.\r\n' };
-      const full = key.replace(/^HKCU\\/i, 'HKEY_CURRENT_USER\\');
-      const text = `Windows Registry Editor Version 5.00\r\n\r\n[${full}]\r\n@="${keys.get(k).replace(/([\\"])/g, '\\$1')}"\r\n\r\n`;
+      if (!keys.has(k) && !named.has(k)) return notFound;
+      const esc = (v) => v.replace(/([\\"])/g, '\\$1');
+      const lines = ['Windows Registry Editor Version 5.00', '', `[${longName(key)}]`];
+      if (keys.has(k)) lines.push(`@="${esc(keys.get(k))}"`);
+      for (const [name, { type, data }] of named.get(k) || []) {
+        if (type === 'REG_SZ') lines.push(`"${esc(name)}"="${esc(data)}"`);
+        else if (type === 'REG_DWORD') lines.push(`"${esc(name)}"=dword:${Number(data).toString(16).padStart(8, '0')}`);
+        else {
+          const hex = [...Buffer.from(data + '\0', 'utf16le')].map((b) => b.toString(16).padStart(2, '0'));
+          const rows = [];
+          for (let i = 0; i < hex.length; i += 25) rows.push(hex.slice(i, i + 25).join(','));
+          lines.push(`"${esc(name)}"=hex(2):${rows.join(',\\\r\n  ')}`);
+        }
+      }
+      const text = lines.join('\r\n') + '\r\n\r\n';
       require('fs').writeFileSync(args[2], Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]));
       return { status: 0, stdout: 'The operation completed successfully.\r\n', stderr: '' };
     }
     if (op === 'delete') {
-      if (!keys.delete(k)) return { status: 1, stdout: '', stderr: 'ERROR: The system was unable to find the specified registry key or value.\r\n' };
+      if (!keys.delete(k)) return notFound;
       return { status: 0, stdout: 'The operation completed successfully.\r\n', stderr: '' };
     }
     return { status: 1, stdout: '', stderr: 'ERROR: Invalid syntax.\r\n' };
   };
-  return { run, keys, calls, get: (key) => keys.get(key.toLowerCase()) };
+  return Object.assign(fake, {
+    run, keys, calls, get: (key) => keys.get(key.toLowerCase()),
+    setValue: (key, name, type, data) => { const k = key.toLowerCase(); if (!named.has(k)) named.set(k, new Map()); named.get(k).set(name, { type, data }); },
+    deny: (key) => denied.add(key.toLowerCase()),
+  });
 }
 
 module.exports = { makeFakePowerShell, makeFakeReg };

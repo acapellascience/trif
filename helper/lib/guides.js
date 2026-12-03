@@ -22,7 +22,6 @@ const REPLACED = 'replaced-guides';
 
 const sha1 = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
 const readOrNull = (file) => { try { return fs.readFileSync(file); } catch { return null; } };
-const statKey = (file) => { try { const s = fs.statSync(file); return `${s.ino}:${s.size}:${s.mtimeMs}`; } catch { return '-'; } };
 
 /** [{name, text: Buffer}]: what the workspace's guides should be for the helper in helperDir. */
 function wantedGuides(helperDir) {
@@ -75,13 +74,13 @@ function writeAtomic(file, text) {
   }
 }
 
-// What the last check found unchanged, per workspace: the helper's and the workspace's guides by
-// inode+size+mtime. The same again skips reading them.
-const checked = new Map();
-
 /**
- * Brings the workspace's guides in step with helperDir's, writing only the ones that differ.
- * ws: {home, private}. opts.logger (info/warn) says what changed; opts.force skips the quick check.
+ * Brings the workspace's guides in step with helperDir's, writing only the ones that differ: by their
+ * content, read every time (four small files, at the helper's start and before each run). It once skipped the
+ * reading while each file's inode, size and time were as last seen, and a same-size edit with its time put
+ * back stayed, read by every run as TRIF's own guide, until the helper started again.
+ * ws: {home, private}. opts.logger (info/warn) says what changed. (opts.force, which skipped that quick
+ * check, is still taken and does nothing.)
  * Returns {written: [name], edited: [name], errors: [message]} (edited: replaced although changed
  * since TRIF last wrote it).
  */
@@ -90,9 +89,6 @@ function syncGuides(ws, helperDir, opts = {}) {
   const res = { written: [], edited: [], errors: [] };
   if (!ws || !ws.home || !helperDir) return res;
   const home = ws.home;
-  const keyOf = () => GUIDES.map((n) => `${statKey(path.join(helperDir, 'workspace', n))}|${statKey(path.join(home, n))}`).join(';');
-  const memo = `${home}\0${helperDir}`;
-  if (!opts.force && checked.get(memo) === keyOf()) return res;
   if (!fs.existsSync(home)) return res; // (no workspace yet: setup makes it)
   const record = readRecord(ws.private);
   let recordChanged = false;
@@ -130,7 +126,6 @@ function syncGuides(ws, helperDir, opts = {}) {
   if (recordChanged) writeRecord(ws.private, record);
   if (res.written.length) logger.info(`guides: refreshed ${res.written.join(', ')} in ${home} from ${path.join(helperDir, 'workspace')}`);
   for (const e of res.errors) logger.warn(`guides: couldn't refresh ${e}`);
-  if (!res.errors.length) checked.set(memo, keyOf());
   return res;
 }
 

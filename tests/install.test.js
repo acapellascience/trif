@@ -16,6 +16,8 @@ const { checkWrapperScript } = require('../helper/lib/doctor');
 const { browserTable, manifestFiles, browsersSetUp } = require('../helper/lib/browsers');
 
 const DEV_ORIGIN = 'chrome-extension://iaablflfafmonebdomeikadolkgdbkhe/';
+// What setup writes into a Chromium manifest's allowed_origins with no config.json: the dev ID's, then the Web Store's.
+const ORIGINS = P.extensionOrigins({});
 const OTHER_ID = 'abcdefghijklmnopabcdefghijklmnop';
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -105,7 +107,7 @@ test('setup --copy: copies helper/extension/examples into <home>/app and points 
   assert.match(r.stdout, new RegExp(`app {11}${esc(app)} \\(v${esc(P.VERSION)}, created, copied from`));
   assert.match(r.stdout, new RegExp(`choose ${esc(path.join(app, 'extension'))}\n`));
   assert.match(r.stdout, /Web Store listing will replace this step/);
-  assert.deepEqual(readManifest(native).allowed_origins, [DEV_ORIGIN]);
+  assert.deepEqual(readManifest(native).allowed_origins, ORIGINS);
 
   // The CLI wrapper runs the copy (its examples, its template).
   const viaWrapper = await new Promise((resolve) => {
@@ -444,7 +446,10 @@ test('setup writes every extension ID into allowed_origins; doctor flags a manif
   fs.writeFileSync(mf, JSON.stringify(m));
   r = await runCli(['doctor', '--native-dir', native], { home: ws });
   assert.equal(r.code, 1);
-  assert.match(r.stdout, new RegExp(`FAIL {2}.*allowed_origins doesn't include chrome-extension://${OTHER_ID}/`));
+  // Every origin but the dev ID's is missing: the store's (when paths.js has one) and config.json's.
+  const missing = all.filter((o) => o !== DEV_ORIGIN);
+  assert.ok(missing.includes(`chrome-extension://${OTHER_ID}/`));
+  assert.match(r.stdout, new RegExp(`FAIL {2}.*allowed_origins doesn't include ${esc(missing.join(', '))}\n`));
   assert.doesNotMatch(r.stdout, new RegExp(`doesn't include [^\\n]*${esc(DEV_ORIGIN)}`));
 
   // Extra origins beyond ours are fine.
@@ -771,7 +776,7 @@ test('setup --browser firefox writes a manifest with allowed_extensions; doctor 
   assert.equal(fx.allowed_origins, undefined);
   assert.equal(fx.path, path.join(ws, 'bin', 'trif-host'));
   const chrome = browserTable(fakehome).find((b) => b.key === 'chrome');
-  assert.deepEqual(readManifest(chrome.nativeDirs[0]).allowed_origins, [DEV_ORIGIN]);
+  assert.deepEqual(readManifest(chrome.nativeDirs[0]).allowed_origins, ORIGINS);
   assert.match(r.stdout, /Firefox: if it was running before this setup, quit it completely and reopen it\. Then open this\n {5}link in Firefox to install the TRIF add-on:\n {7}https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/latest\/download\/trif-firefox\.xpi\n/);
 
   let d = await runCli(['doctor'], { home: ws });
@@ -876,7 +881,7 @@ test('setup for Arc writes the manifest to Chrome\'s folder and Arc\'s; doctor c
   assert.equal(r.code, 0, r.stderr);
   const [inChrome, own] = manifestFiles(arc());
   assert.match(inChrome, /Google\/Chrome\/NativeMessagingHosts\//);
-  assert.deepEqual(readManifest(path.dirname(inChrome)).allowed_origins, [DEV_ORIGIN]);
+  assert.deepEqual(readManifest(path.dirname(inChrome)).allowed_origins, ORIGINS);
   assert.equal(fs.readFileSync(own, 'utf8'), fs.readFileSync(inChrome, 'utf8'));
   assert.equal(readManifest(path.dirname(own)).path, path.join(ws, 'bin', 'trif-host'));
   assert.match(r.stdout, new RegExp(`native host {3}Arc: ${esc(inChrome)} `));

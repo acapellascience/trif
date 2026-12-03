@@ -1,6 +1,7 @@
-# No-Node: text people see (drafts for Tim)
+# No-Node: text people see
 
-Nothing here is live yet. Each line: where it shows, today's text, the draft.
+**Approved 11-23 (functional copy, Tim delegated)**: every draft below; the install command itself is Tim's
+choice of 11-17. Each line: where it shows, the text before, the draft (now the text).
 
 | Where | Today | Draft |
 |---|---|---|
@@ -17,7 +18,7 @@ Nothing here is live yet. Each line: where it shows, today's text, the draft.
 | README Safari step 2 (step 7, live on branch) | `npx timsrobot setup --browser safari` starts the Safari bridge… | `curl -fsSL https://timsrobot.com/install.sh \| sh -s -- --browser safari` starts the Safari bridge… |
 | README Updates, new paragraph (step 7, live on branch) | (new) | TRIF runs on its own copy of Node, and an update brings a new one when TRIF needs it. If you installed TRIF before it had its own (with `npx timsrobot setup`), the next update downloads it once (about 30 MB) and moves TRIF onto it; the Node you installed is left alone, and TRIF no longer needs it. |
 | README If something's wrong (step 7, live on branch) | …run `npx timsrobot setup` again, then restart the browser. / **Claude Code isn't found**: install it, then run `npx timsrobot setup` again in the same terminal. | …run `curl -fsSL https://timsrobot.com/install.sh \| sh` again (it keeps your mods and settings), then restart the browser. / …install it, then run `~/.trif/bin/trif setup` in the same terminal. |
-| README Releasing (developers; step 7) | (new) | The release also gets `install.sh`, the no-Node installer filled in with this release's package and the Node pins in `helper/runtime.json`; timsrobot.com/install.sh redirects to the newest one. + a `refresh-runtime --dry-run` sentence |
+| README Releasing (developers; step 7) | (new) | It also writes `install.sh`, the no-Node installer filled in with this release's package and the Node pins in `helper/runtime.json`, each pinned by SHA-256, into `site/src/install.js` once the published package checks out: timsrobot.com/install.sh serves it after the site is deployed from that commit (never a file on the GitHub release). + a `refresh-runtime --dry-run` sentence (11-23: the site serves the installer; developer text, so not for Tim) |
 | `trif help setup`, first line (step 7, live on branch) | First time: npx timsrobot setup   (needs Node 18 or newer). | First time: curl -fsSL https://timsrobot.com/install.sh \| sh   (brings TRIF's own Node: the computer needs none; with Node 18 or newer, npx timsrobot setup does the same). Examples gain the curl line and its Safari form; last line: "Run it again after upgrading TRIF or moving the repo (a git checkout: also after upgrading Node)." |
 | doctor's fix for a broken install (not a git checkout; step 7, live on branch) | run: npx timsrobot setup   (or: trif setup) | run: curl -fsSL https://timsrobot.com/install.sh \| sh   (or: trif setup) |
 | doctor, "Node vX is too old" / "host wrapper's node … TRIF needs Node 18+" fixes (step 7) | install a current Node from https://nodejs.org or with your package manager, then run trif setup again / install a current Node, then {fix} | the line above (git checkouts keep the old fixes) |

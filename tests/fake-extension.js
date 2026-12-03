@@ -11,9 +11,10 @@ const pipes = require('../helper/lib/win/pipes');
 
 const REPO = path.resolve(__dirname, '..');
 
-// Tests that run agents in this process read Claude Code's managed settings from a folder with none,
-// never the system's (agents/claude-managed.js).
+// Tests that run agents in this process read Claude Code's and Codex's managed settings from a folder with
+// none, never the system's (agents/claude-managed.js, agents/codex-managed.js).
 if (!process.env.TRIF_CLAUDE_MANAGED_DIR) process.env.TRIF_CLAUDE_MANAGED_DIR = path.join(os.tmpdir(), 'trif-tests-no-claude-managed');
+if (!process.env.TRIF_CODEX_MANAGED_DIR) process.env.TRIF_CODEX_MANAGED_DIR = path.join(os.tmpdir(), 'trif-tests-no-codex-managed');
 const HOST_JS = path.join(REPO, 'helper', 'host.js');
 const CLI_JS = path.join(REPO, 'helper', 'cli.js');
 
@@ -70,6 +71,7 @@ function testEnv(home, extra = {}) {
     // Never the real Claude Code managed settings (agents/claude-managed.js): a folder with none, unless a
     // test brings some.
     TRIF_CLAUDE_MANAGED_DIR: path.join(home, 'no-claude-managed'),
+    TRIF_CODEX_MANAGED_DIR: path.join(home, 'no-codex-managed'),
     // The phone link (helper/lib/phonelink/): never the real dns-sd, which would announce on the Wi-Fi (a
     // program that isn't there, unless a test brings a stand-in: tests/fake-dns-sd.js), and a listener, if a
     // test turns the link on, on this computer alone.
@@ -129,8 +131,9 @@ async function waitFor(fn, { timeout = 5000, interval = 25, message = 'condition
 
 class FakeExtension {
   // (`hostJs`: another copy of TRIF's helper/host.js than this checkout's, e.g. tests/run-sandbox.test.js's;
-  // `command`: what to start instead, as a browser does, e.g. an installed workspace's bin/trif-host)
-  constructor({ home, env = {}, hostJs = HOST_JS, command = null }) {
+  // `command`: what to start instead, as a browser does, e.g. an installed workspace's bin/trif-host;
+  // `origin`: the extension Chrome says started it, its first argument: the unpacked one's by default)
+  constructor({ home, env = {}, hostJs = HOST_JS, command = null, origin = 'chrome-extension://iaablflfafmonebdomeikadolkgdbkhe/' }) {
     this.home = home;
     windowsShims(home);
     this.messages = [];      // every message received from the host (a set in parts as the mods message it makes)
@@ -140,7 +143,6 @@ class FakeExtension {
     this.handlers = {};      // cmd -> (args, msg) => result | Promise<result>; throw to answer ok:false
     this.autoRespond = true;
     this.waiters = [];
-    const origin = 'chrome-extension://iaablflfafmonebdomeikadolkgdbkhe/';
     this.child = spawn(command || process.execPath, command ? [origin] : [hostJs, origin], {
       env: testEnv(home, env),
       stdio: ['pipe', 'pipe', 'pipe'],

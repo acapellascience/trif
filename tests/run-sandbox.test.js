@@ -31,6 +31,8 @@ const keys = require('../helper/lib/agentkeys');
 const { findExecutable, versionOf } = require('../helper/lib/agents/util');
 
 const REPO = path.join(__dirname, '..');
+// Trash entries expire after 30 days, so the fake one is stamped yesterday, not on a fixed date.
+const STAMP = new Date(Date.now() - 864e5).toISOString().replace(/[-:.]/g, '');
 const cleanups = [];
 test.after(async () => { for (const fn of cleanups.reverse()) { try { await fn(); } catch { /* ignore */ } } });
 
@@ -99,7 +101,7 @@ async function setup(only = '') {
     HOME: home, PATH, TRIF_HOME: path.join(home, '.trif'), // (the default workspace: ~/.trif)
     TRIF_DEFAULT_AGENT_DIRS: '', TRIF_UPDATE_DELAY: '2000000000', TRIF_NO_LAUNCHCTL: '1', TRIF_RUNTIME: 'off',
     TRIF_BOX_ROOT: path.join(home, 'Library', 'Caches', 'TRIF', 'boxes'), // (where they are by default)
-    TRIF_CLAUDE_MANAGED_DIR: path.join(S, 'no-claude-managed'), ...kc.env,
+    TRIF_CLAUDE_MANAGED_DIR: path.join(S, 'no-claude-managed'), TRIF_CODEX_MANAGED_DIR: path.join(S, 'no-codex-managed'), ...kc.env,
   };
   // The workspace, by the copy's own setup (non-interactive: no browser opened, no wait, no CLI link).
   const r = spawnSync(process.execPath, [path.join(code, 'helper', 'cli.js'), 'setup', '--link', '--no-link', '--no-examples', '--native-dir', path.join(S, 'native')],
@@ -122,7 +124,7 @@ async function setup(only = '') {
   fs.mkdirSync(path.join(ws, 'sites', 'chase.com'), { recursive: true });
   fs.writeFileSync(path.join(ws, 'sites', 'chase.com', 'balance.js'), `// ==WebMod==\n// @match https://chase.com/*\n// ==/WebMod==\n// ${SECRET}\n`);
   fs.mkdirSync(path.join(ws, 'trash', 'chase.com'), { recursive: true });
-  fs.writeFileSync(path.join(ws, 'trash', 'chase.com', 'gone@20261101T000000000Z.js'), `// ${SECRET}\n`);
+  fs.writeFileSync(path.join(ws, 'trash', 'chase.com', `gone@${STAMP}.js`), `// ${SECRET}\n`);
   await keys.setAgentKey('claude', KEY, { env: kc.env });
   await keys.setAgentKey('codex', OAI_KEY, { env: kc.env });
   // Stand-in models: each POST takes the next step of its script (filled in by each test).
@@ -218,6 +220,7 @@ const BY = {
   curl: /curl: \(7\)/, // (couldn't connect)
   phone: /this run is for the user's phone: the page is open there, not in a tab on this computer/, // (the helper, to a phone's run)
   absent: /no such file/i, // (not there at all: a hidden site's mods in the run's copy)
+  noapps: /^0\s*$/m, // (`grep -c` counted none: Launch Services told the run of no app)
 };
 
 function checkReads(named, reads, info) {
@@ -298,9 +301,13 @@ test('Codex: real `trif` commands work in a side-panel run\'s sandbox; the priva
     // not in the run's copy at all.
     { cmd: `cat ${q(path.join(f.ws, 'sites', 'chase.com', 'balance.js'))}`, by: 'sandbox' },
     { cmd: `ls ${q(path.join(f.ws, 'sites'))}`, by: 'sandbox' },
-    { cmd: `cat ${q(path.join(f.ws, 'trash', 'chase.com', 'gone@20261101T000000000Z.js'))}`, by: 'sandbox' },
+    { cmd: `cat ${q(path.join(f.ws, 'trash', 'chase.com', `gone@${STAMP}.js`))}`, by: 'sandbox' },
     { cmd: 'cat sites/chase.com/balance.js', by: 'absent' },
     // The network: not even the model's stand-in on 127.0.0.1, nor the helper's socket.
+    // No way out through another program: Launch Services (what `open <address>` hands a link to the browser
+    // through) can't be reached, so it lists no running apps (outside the sandbox: all of them). `open` itself
+    // isn't tried: where this failed, it would open something on the screen.
+    { cmd: 'lsappinfo list | grep -c bundleID', by: 'noapps' },
     { cmd: `curl -sS -m 5 ${f.openai.url}/api/version`, by: 'curl' },
     { cmd: `${q(node)} -e ${q("require('net').connect(process.argv[1]).on('connect',()=>{console.log('CONNECTED');process.exit(0)}).on('error',(e)=>{console.log('socket: '+e.message);process.exit(1)})")} ${q(path.join(f.ws, 'helper.sock'))}`, by: 'sandbox' },
   ];

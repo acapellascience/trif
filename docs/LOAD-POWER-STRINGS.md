@@ -1,5 +1,7 @@
 # The load power: strings (branch load-power, off phone-link)
 
+**Approved 11-23 (functional copy, Tim delegated)**: the desktop strings below; the hold's sentence approved by Tim, 11-23.
+
 Every string people see that the `load` power adds, exact. **Drafts for Tim (2026-11-21): nothing here is
 approved yet.** Agent-facing text (BOXED.md, TECHNIQUES.md, `trif check`'s notes, `trif explain`'s agent notes,
 header errors) is Claude's call and isn't listed, except where it also shows in the panel (a mod's errors do).
@@ -22,6 +24,14 @@ header errors) is Claude's call and isn't listed, except where it also shows in 
   optional. TRIF builds the address again from the header and those values, so nothing else the mod wrote
   rides along. So no text the mod read on the page can go into an address. What's left: which of the header's
   addresses it loads, with which allowed value, and when; the server sees that.
+  - *Since 11-23 (Tim's yes):* that "what's left" is bounded for the address as a
+    whole. An address has at most 1024 forms (its ranges and lists multiplied; each parameter one more, for
+    left out), so one request is ten bits of the mod's choosing at most, thirteen with ten addresses. Before,
+    each slot was bounded on its own. And a header's addresses are all on
+    this computer or its network (localhost, 10.x, 172.16-31.x, 192.168.x, 169.254.x, 100.64-127.x, `*.local`,
+    `*.lan`, `*.internal`, `*.home.arpa`) or all on the internet, never both. The hold's sentence says what's
+    left (approved, Tim 11-23): "It can load data from {addresses}, without your cookies. It can't put what's
+    on this page into them, only choose which of them it loads, and when."
   - *Chose:* `{key}` takes only the latest value (not any value the server ever sent): that's what cursors
     need, and a list of many values to pick from would be a wider channel. So "details of item {id}" works
     only for the first item of the latest answer; a feed with paging works fully.
@@ -30,7 +40,9 @@ header errors) is Claude's call and isn't listed, except where it also shows in 
 - **Caps.** 2 MB an answer (said or streamed), 15 s a request (headers and body), 3 at once and 30 a minute per
   mod in a tab. Text (`text/*`) or JSON only: pictures from another server aren't this power's (none of the
   existing powers covers them either: `image-variants` is other sizes of the page's own pictures, `embeds`
-  videos a link names). Redirects only within the same origin; an answer from anywhere else is refused unread.
+  videos a link names). The caps are the mod's in the tab, across the documents and frames it loads there (a
+  `go-to` reload doesn't start the minute again). No redirects: the browser is told not to follow one
+  (`redirect: 'manual'`), so the listed server can't point the request at another host; the mod gets an error.
 - **Access.** The browser's access to each site it loads from is the usual per-site one (`*://*.<site>/*`, as
   Connect asks), requested when the user clicks Allow on the mod (in that click; nothing's asked if TRIF has it).
   Declined: the mod stays waiting, with the error below. Taken away later: the row shows **needs access**.
@@ -47,12 +59,14 @@ header errors) is Claude's call and isn't listed, except where it also shows in 
 ## New
 
 - The hold's line for the power (after "It"), the addresses grouped by host, `www.` dropped, their paths as the
-  header writes them: **It can load data from tweetstack.app (/api/feed), without your cookies, and can't put
-  what's on this page into those addresses.**
+  header writes them: **It can load data from tweetstack.app (/api/feed), without your cookies. It can't put
+  what's on this page into them, only choose which of them it loads, and when.** (approved, Tim 11-23; it was
+  "…, without your cookies, and can't put what's on this page into those addresses.")
 - Its "more" (explain.json): **TRIF fetches each one itself, outside the page, so the page's own security rules
   don't get in the way, and with no cookies the mod can't act as you on that site. An address carries only the
   header's own values, a small number, or a value that site sent back (a next-page token), never text from the
-  page. That site still sees which of them the mod loads, and when.**
+  page.** (11-23: its last sentence, "That site still sees which of them the mod loads, and when.", went: the
+  hold's sentence says it now, and an explanation has at most four sentences)
 - The combination warning (Tim's words): **Together, it could put what it reads into an address it loads.**
   Label: **Reads into addresses**. Its "more": **TRIF builds every address from the header and values that site
   sent back, so nothing it reads goes in as text. But which address it loads, with which allowed value, and

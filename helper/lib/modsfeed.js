@@ -21,7 +21,8 @@
 //   mod (`@source webmods`) whose @version is the feed's.
 // - It expires like latest.json, 8 weeks after `signed` (update.js FEED_MAX_AGE_MS, which explains why):
 //   an old signed feed served again could hide a fix (a mod that breaks a site, or sends what it shouldn't).
-//   `release.js refresh-feed` signs both feeds again.
+//   `release.js refresh-feed` signs both feeds again. One dated in the future is refused as latest.json is
+//   (update.js FEED_SKEW_MS, feedInFuture: it would never expire), with the same sentence.
 // - Only the ids this TRIF ships (PREINSTALLED, never a RETIRED one) can be updated; any other id is ignored.
 //   The feed never adds a mod: a new shipped mod comes with a release, which lists it, lets each user choose
 //   its site, and says what it is (setup page, Settings). A feed that could add one could put new code on a
@@ -40,7 +41,7 @@
 //   <home>/.mods-feed/mods.json, mods.json.sig   the last feed that verified, as it came
 //   <home>/.mods-feed/sites/<site>/<mod>.js        its files for this TRIF, each checked
 //   <home>/.mods-feed/delivered.json               {id: [sha1 of every version this feed brought]}
-//   <home>/.mods-feed/state.json                   {checkedAt, error, signedAt, available, skipped, failed}
+//   <home>/.mods-feed/state.json                   {checkedAt, error, signedAt, verifiedAt, available, skipped, failed}
 // It's checked with TRIF's own update check (host.js checkForUpdate; `trif update`), at most every 20 hours,
 // and not at all with config.json "checkForUpdates": false. A check that fails isn't silent, and changes
 // nothing: the reason is kept (state.json), the panel shows it quietly in Settings under TRIF's own update
@@ -113,7 +114,8 @@ function fileUrl(feedUrl, commit, id) {
 
 /**
  * The feed, if `sig` (base64) is the release key's signature of `bytes`, it's a mods feed, and it isn't too
- * old (`maxAge`; Infinity for the copy already checked when it came); throws ModsFeedError otherwise.
+ * old (`maxAge`; Infinity for the copy already checked when it came) or dated in the future (not asked of that
+ * copy either: it was judged when it came, by the clock then); throws ModsFeedError otherwise.
  * Returns {signedAt, release, commit, mods: {id: {version, sha256, size, minTrif}}, invalid: [ids]}.
  */
 function verifyModsFeed(bytes, sig, publicKey, { now = Date.now(), maxAge = update.FEED_MAX_AGE_MS } = {}) {
@@ -131,6 +133,8 @@ function verifyModsFeed(bytes, sig, publicKey, { now = Date.now(), maxAge = upda
     const weeks = Math.round(maxAge / (7 * 24 * 60 * 60 * 1000));
     throw new ModsFeedError(`the mods feed is from ${new Date(signedAt).toISOString().slice(0, 10)}, more than ${weeks} weeks ago, so it may be an old copy that hides a newer version; not using it`);
   }
+  const future = Number.isFinite(maxAge) ? update.feedInFuture({ signed: feed.signed }, now) : null;
+  if (future) throw new ModsFeedError(future);
   const mods = {};
   const invalid = [];
   const list = feed.mods && typeof feed.mods === 'object' && !Array.isArray(feed.mods) ? feed.mods : {};
@@ -255,13 +259,20 @@ async function check(ws, { force = false, now = Date.now(), fetch = update.fetch
   // (`failed`: entries whose file couldn't be fetched or isn't the signed one; `skipped` also has the
   // entries that just aren't for this TRIF, which is no problem)
   const next = { checkedAt: now, error: null, signedAt: null, available: [], skipped: [], failed: [] };
+  // (when a feed last verified on this install: kept from check to check; the copy kept, for a state file
+  // from before it)
+  const verifiedAt = Number.isFinite(s.verifiedAt) ? s.verifiedAt : fs.existsSync(feedFile(ws.home)) ? s.checkedAt || now : null;
+  if (verifiedAt !== null) next.verifiedAt = verifiedAt;
   try {
     let bytes, sig;
     try {
       bytes = await fetch(url, { maxBytes: FEED_MAX });
     } catch (e) {
-      // No feed there (none published yet): nothing to offer, not an error. What was kept goes.
-      if (!/answered HTTP 404/.test(e.message)) throw e;
+      // No feed there, and none ever verified on this install (none published yet, a fork): nothing to offer,
+      // not an error. Once one has, a missing feed is a failed check like any other, and what was kept stays:
+      // otherwise whoever can remove the file, without the key, takes back a fix the signed feed brought, and
+      // nothing says so. (A feed is withdrawn by signing an empty one: every release does.)
+      if (!/answered HTTP 404/.test(e.message) || verifiedAt !== null) throw e;
       fs.rmSync(path.join(dir(ws.home), 'sites'), { recursive: true, force: true });
       for (const f of [feedFile(ws.home), `${feedFile(ws.home)}.sig`]) fs.rmSync(f, { force: true });
       bytes = null;
@@ -270,6 +281,7 @@ async function check(ws, { force = false, now = Date.now(), fetch = update.fetch
       try { sig = await fetch(`${url}.sig`, { maxBytes: 1024 }); } catch (e) { throw new ModsFeedError(`the mods feed has no signature (${e.message}); ignoring it`); }
       const feed = verifyModsFeed(bytes, sig.toString('utf8'), o.publicKey, { now });
       next.signedAt = feed.signedAt;
+      next.verifiedAt = now;
       const { take, skipped } = select(feed, { list: o.list, retired: o.retired, trif: o.trif, bundled: bundledVersions(o.examplesDir) });
       next.skipped = [...skipped, ...feed.invalid.map((id) => ({ id, why: "the feed's entry for it isn't valid" }))];
       const keep = new Set();

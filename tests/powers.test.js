@@ -185,3 +185,44 @@ test('code written without semicolons reads as itself, not as code TRIF can\'t c
   assert.deepStrictEqual(keys('const t = `a\n${1}\nb`\nconst u = "c"\nconst r = /d/g'), []);
   assert.deepStrictEqual(keys('const go = () => fetch("/x")\ngo()'), ['sends']);
 });
+
+// The walks count only punctuation as brackets (a string is a string), and the walk over HTML counts a template's
+// ${ }.
+test('a string spelled like a bracket, or a comma in a template\'s ${ }, hides nothing from the reading', () => {
+  const keys = (code) => powersOf(code, { sites: ['a.example'] }).map((p) => p.key);
+  // Object.assign: a property whose value is "(" (or any bracket) before the one that loads
+  assert.deepStrictEqual(keys('Object.assign(img, { src: u });'), ['loads']);
+  for (const b of ['(', ')', '[', ']', '{', '}', '${']) {
+    assert.deepStrictEqual(keys(`Object.assign(img, { a: ${JSON.stringify(b)}, src: u });`), ['loads'], `a: "${b}" before src`);
+    assert.deepStrictEqual(keys(`Object.assign(el, { a: ${JSON.stringify(b)}, innerHTML: h });`), ['hidden'], `a: "${b}" before innerHTML`);
+    assert.deepStrictEqual(keys(`Object.assign(el, { a: ${JSON.stringify(b)}, [k]: v });`), ['loads'], `a: "${b}" before a worked-out name`);
+    assert.deepStrictEqual(keys(`Object.assign(img, { a: \`${b === '${' ? '$\\{' : b}\`, src: u });`), ['loads'], `a: \`${b}\` before src`);
+  }
+  // setAttributeNS: a bracket as the namespace's text, and a later call whose commas stood at the mistaken depth
+  assert.deepStrictEqual(keys('a.setAttributeNS(null, "href", u);'), ['loads']);
+  assert.deepStrictEqual(keys('a.setAttributeNS(")", "href", u); f((1, "title", 2));'), ['loads']);
+  assert.deepStrictEqual(keys('a.setAttributeNS("(", "href", u);'), ['loads']);
+  assert.deepStrictEqual(keys('a.setAttributeNS("]", "onclick", u); g([1, "title", 2]);'), ['hidden']);
+  // HTML: a comma inside a template's ${ } isn't the expression's end
+  assert.deepStrictEqual(keys('el.innerHTML = "<img src=" + x;'), ['hidden']);
+  assert.deepStrictEqual(keys('el.innerHTML = `${0, ""}` + "<img src=" + x;'), ['hidden']);
+  assert.deepStrictEqual(keys('el.innerHTML = `${f(1, 2)}<b>` + "<a href=" + x;'), ['hidden']);
+  assert.deepStrictEqual(keys('el.outerHTML = `${[1, 2]}` + "<img src=" + x;'), ['hidden']);
+  // (and what was fine stays fine)
+  assert.deepStrictEqual(keys('el.innerHTML = `<b>${a, b}</b>`; el.title = "<img src=" + x;'), []);
+  assert.deepStrictEqual(keys('Object.assign(o, { a: "(", title: t }); a.setAttributeNS(")", "fill", "#fff");'), []);
+});
+
+// insertAdjacentHTML's HTML is its second argument, after the call's first comma.
+test('insertAdjacentHTML\'s HTML is its second argument, and is read like innerHTML\'s', () => {
+  const keys = (code) => powersOf(code, { sites: ['a.example'] }).map((p) => p.key);
+  assert.deepStrictEqual(keys('el.innerHTML = "<img src=x " + q + "=" + p + ">";'), ['hidden']);
+  assert.deepStrictEqual(keys('el.insertAdjacentHTML("beforeend", "<img src=x " + q + "=" + p + ">");'), ['hidden']);
+  assert.deepStrictEqual(keys('el.insertAdjacentHTML("beforeend", `<a ${attrs}>x</a>`);'), ['hidden']);
+  assert.deepStrictEqual(keys('el.insertAdjacentHTML(where(), `${[1, 2]}` + "<img src=" + x);'), ['hidden']);
+  // (as innerHTML: whole literals, and a template that opens no tag where a ${} goes, are fine)
+  assert.deepStrictEqual(keys('el.insertAdjacentHTML("beforeend", "<b>hello</b>");'), []);
+  assert.deepStrictEqual(keys('el.insertAdjacentHTML("afterbegin", `<li class="row">${name}</li>`);'), []);
+  assert.deepStrictEqual(keys('el.insertAdjacentHTML("beforeend", html);'), [], 'a name alone, as innerHTML = html');
+  assert.deepStrictEqual(keys('el.insertAdjacentHTML("beforeend", "<p>" + text + "</p>");'), []);
+});

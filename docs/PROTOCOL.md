@@ -79,6 +79,26 @@ extension ID: this dev ID, the Chrome Web Store ID (unknown until the first uplo
 `STORE_EXTENSION_IDS` in `helper/lib/paths.js`), and any extra IDs in `config.json` (private folder)
 `"extensionIds": [...]`. (The private key lives in `.keys/`, gitignored; it's only needed to pack a .crx.)
 
+The store ID's one place is `STORE_EXTENSION_ID` in `helper/lib/paths.js` ('' until the first upload), with
+`STORE_LISTED` (false until the listing is public): only with both do setup, doctor and the site point people
+at the listing (`storeListingUrl()`); until then they say Load unpacked.
+
+**Which TRIF is talking.** Chrome starts the host with the caller's origin as its first argument; the helper
+reads the ID from it (`callerExtensionId`) and its kind (`extensionKind`: `unpacked` for the dev ID, `store`,
+`other` for config.json's), never from the extension's own word. After the hello it sends
+`{type:"identity", id, kind, others:[{id, kind}]}` (every other TRIF ID it accepts), shows `extension.id` and
+`extension.kind` in `ping`, and words updates by it (`update.extensionUpdates`: `helper`, `store` or
+`browser`; a store extension older than the helper gets `extensionBehind`, as Firefox's add-on does).
+
+**Two TRIFs in one profile** (extension/twins.js): an extension with `others` sends each of those IDs
+`chrome.runtime.sendMessage(id, {type:"trif.twin", version, kind, ready, sites})` (where it runs mods; `ready`:
+connected, user scripts on, not paused) and answers the same message from them (`onMessageExternal`, only from
+IDs the helper named). The `unpacked` one leaves every site a ready non-unpacked twin runs mods on to it (its
+mods register on `onSites()` less those). Each tells its helper `{type:"twins", others:[{id, version, ready}],
+standingDown}`, which `ping` shows as `twins` and `trif doctor` warns about. Older extensions ignore
+`identity`; an unpacked one older than 0.4.0 doesn't answer, so doctor also warns when both kinds are connected
+in one browser.
+
 ```
 "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvrM00irPxw843QWA7797u9U1QLvK2M9cHdfoblqrEGec2aA++jHrJMdStaXa19U5R+K+aI8atnfwq4FLGDNid11AcgBavxUgtOGU7cXIXDX8MVdbfBVdMl4oMcfOVH1QJW6z0X5CzavJ5+F4HQj2dOQ8gMEBqjrB0k8rGD7G+93Tj7ewODVcYclNqZJUEfnGbz+TIbHh98F6KkwIvbJF3ng3Uh/6Qq7lXgPa6sGvRTIHGTJ0tD7xeJ7sWteE/3f8jzs6pKyYJyBqxoPYciim2LtzgxF+BHFe7c8CBFRflRTG0ofwblJwcRNhqMFYIwsxZes7QVd1c/ul/xdk2uOu9wIDAQAB"
 ```
@@ -223,7 +243,8 @@ memory is the footprint of all the browser's processes; Firefox's baseline is ab
 | `{type:"hello", version, userScripts: bool, chrome: "<version>", browser, family, browserVersion, installId, features:[…]}` | Sent on connect. `userScripts` is false when the "Allow User Scripts" switch is off. `browser`: the browser's name (since 0.3.2 its own: Brave, Edge, Opera, Vivaldi, Arc, Chromium, Chrome; Firefox or a fork's name; Safari: `lib.js` `detectBrowser`; before, every Chromium browser said Chrome); `family`: `chromium`, `firefox` or `safari`, what the code goes by (missing before 0.3.2: the name tells); `browserVersion`: the browser's own version where it has one (Opera's, not Chromium's; `chrome` stays the engine's), else null. `features`: what this extension can do beyond 0.2.4's protocol, so the helper doesn't have to go by the version: `modsParts` (takes `modsPart`), `modsSame` (takes mods it has without their code), `boxRun` (`run` takes `world: "box"`). No `features` means 0.2.4 or older. |
 | `{type:"modsResend", reason}` | A set in parts didn't arrive whole, or a mod sent as `same` wasn't there (`reason` says how). The helper logs it and sends the set again, every mod whole, once per set; if that fails too, the next change or reconnect sends it again (whole). |
 | `{type:"response", id, ok:true, result}` / `{type:"response", id, ok:false, error:"message"}` | Answer to a request. |
-| `{type:"modsApplied", registered:[ids], errors:[{id, error}], splits:[hosts], visibility}` | After applying a `mods` message. `splits`: the sensitive sites of their own it knows of (mail.google.com), each a site apart in a site's boxed mods together (helper/lib/sitecombos.js). `visibility`: which sites' mods chats on other sites may not read (see "Sensitive sites"; helper/lib/visibility.js). |
+| `{type:"modsApplied", registered:[ids], errors:[{id, error}], splits:[hosts], visibility, agentSites}` | After applying a `mods` message. `splits`: the sensitive sites of their own it knows of (mail.google.com), each a site apart in a site's boxed mods together (helper/lib/sitecombos.js). `visibility`: which sites' mods chats on other sites may not read (see "Sensitive sites"; helper/lib/visibility.js). `agentSites`: the user's "Agent on this site" choices, `{site: "off"\|"look"\|"run"}`, kept per browser for a run a paired phone starts (PHONE-LINK.md 6, step 2a). |
+| `{type:"siteSettings", visibility, agentSites}` | When "Agent on this site", the sensitive list or a site's "chats on other sites can read" changes: the same two fields, at once, so the helper doesn't wait for the next `modsApplied`. |
 | `{type:"log", level, message}` | Extension-side diagnostics; the helper writes them to `helper.log` (private folder). |
 
 ## Safari
@@ -903,7 +924,8 @@ on the main branch; both are read from raw.githubusercontent.com for the repo in
   `checkForUpdates: false`; config.json `modsFeed` overrides where. A check that fails (not fetched, not
   signed, not a mods feed, too old, or a file that isn't the signed one) changes nothing and keeps its
   reason in `<home>/.mods-feed/state.json`: the Summary's `modsFeed.problem` (Settings shows it under the
-  update status) and `trif doctor` (a warning). None published (HTTP 404) isn't a problem.
+  update status) and `trif doctor` (a warning). None published (HTTP 404) isn't a problem, until a
+  feed has verified on this install: from then a 404 is a failed check too, and what was kept stays.
   Written by `node scripts/release.js mods-feed`, empty at each release, signed again by `refresh-feed`.
 - `updates/firefox.json` for Firefox: its update manifest (`addons[id].updates[{version, update_link,
   update_hash}]`). The Firefox build's `browser_specific_settings.gecko.update_url` points at it, so
@@ -923,8 +945,10 @@ later step failed: a manifest, the Safari bridge), the update counts as installe
 running from `<home>/app` update themselves; a git checkout says to use git. config.json
 `checkForUpdates: false` stops the checks.
 
-`Summary = {current, latest, available, notes, published, checkedAt, error, auto, checks, source,
-canInstall, why, lastInstalled, installing, modsFeed}`; `modsFeed` (0.3.2) is `{checkedAt, problem}` for the
+`Summary = {current, latest, available, notes, published, checkedAt, error, noFeedSince, auto, checks, source,
+canInstall, why, lastInstalled, installing, modsFeed}`; `noFeedSince` is when a feed
+last verified (ms), once the last check failed and that is more than eight weeks ago, else null: Settings then
+says "No update feed seen since {date}, so TRIF can't tell if there's an update."; `modsFeed` (0.4.0) is `{checkedAt, problem}` for the
 mods feed's last check (`problem` a sentence, or null), or null when it isn't checked. The helper sends the
 Summary again once the mods feed's check is done.
 
@@ -1239,11 +1263,20 @@ An organization's managed settings can replace the limits TRIF gives a run: Code
 TRIF's permission profile ("… disallowed by requirements; falling back from trif-run to required value …",
 codex.js `sandboxOverridden`, said as Codex starts), and Claude Code's managed settings outrank TRIF's
 (`agents/claude-managed.js`, read before each Claude Code run: `managed-settings.json` and
-`managed-settings.d/*.json`, the MDM profile, the server-managed cache; `$TRIF_CLAUDE_MANAGED_DIR` replaces
-them in tests). Settings that only break runs (Claude Code's `allowManagedPermissionRulesOnly`, plan mode,
-`allowManagedReadPathsOnly`) stop the run with what they do. Settings that loosen TRIF's limits stop it
-with an `error` event `reason: "sandbox"` (and `done.error.kind: "sandbox"`) unless the user allowed that
-agent: the panel shows a card ("Your organization's Codex settings replace TRIF's sandbox.", **Stop** ·
+`managed-settings.d/*.json`, the MDM profile, the server-managed cache; a `policyHelper` there, a program
+whose output becomes the policy, counts as loosening; `$TRIF_CLAUDE_MANAGED_DIR` replaces them in tests), as
+do Codex's managed files on the computer, above TRIF's `-c` values (`agents/codex-managed.js`, read before
+each Codex and open-model run: `/etc/codex/requirements.toml`, `/etc/codex/managed_config.toml`, the system
+config `/etc/codex/config.toml` (below `-c`, but it can add MCP servers and tools), the Mac's
+MDM profile `com.openai.codex` keys `config_toml_base64` and `requirements_toml_base64`; TOML isn't parsed,
+so any with settings in it loosens, and one that can't be read stops the run; `$TRIF_CODEX_MANAGED_DIR`
+replaces them in tests). A check that throws or gives no usable answer stops the run too (runs.js
+`_preflight`: fails closed). Settings that only break runs (Claude Code's `allowManagedPermissionRulesOnly`,
+plan mode, `allowManagedReadPathsOnly`) stop the run with what they do. Settings that loosen TRIF's limits
+stop it with an `error` event `reason: "sandbox"` (and `done.error.kind: "sandbox"`; `machine: true` when
+they're on the computer, Codex's files or Claude Code's managed file or MDM profile, which apply to every login,
+so the card offers no personal login)
+unless the user allowed that agent: the panel shows a card ("Your organization's Codex settings replace TRIF's sandbox.", **Stop** ·
 **Use Codex anyway**). "Use … anyway" sends `{type: "agent.withoutSandbox", agent, allow: true, site, card}`
 (background.js takes it from the panel page alone, `isPanelPage`), the helper keeps the consent in
 config.json `withoutSandbox` in the private folder (`helper/lib/withoutsandbox.js`), and the panel sends
@@ -1337,8 +1370,8 @@ New helper → extension message: `{type: "agentEvent", runId, event}` where `ev
 
 Agent runs read web pages, and a page can carry instructions aimed at the agent. So each run is limited
 to one site, its **scope**: the registrable domain of the run's site (`en.wikipedia.org` →
-`wikipedia.org`; `bbc.co.uk`, `user.github.io` and a few other suffixes are handled; no full Public
-Suffix List). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the checks.
+`wikipedia.org`; `bbc.co.uk` and `user.github.io` by the Public Suffix List, which TRIF ships:
+SECURITY.md "What a site is"). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the checks.
 
 - **Mailbox.** A run reaches the helper only through its mailbox: a folder made for it alone,
   `~/Library/Caches/TRIF/boxes/<runId>/` (`~/.cache/trif/boxes/` on Linux; `runs.js` boxRoot),
@@ -1445,7 +1478,9 @@ Suffix List). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the 
     itself, which node and `mkdir -p` must be able to look at; inside folders on the way to something
     readable, such as `~/.codex` for its skills or `~/src` for a checkout's `~/src/trif/helper`, every
     other item: Codex's login stays unreadable; but not inside `~/Documents`, `~/Desktop`,
-    `~/Downloads`, `~/Library` and the other folders macOS asks the user about before they're listed);
+    `~/Downloads` and the other folders macOS asks the user about before they're listed: one of those that
+    leads to something readable is neither walked nor denied. `~/Library` is walked like any other (macOS guards folders inside it, not its own listing, so with node under
+    `~/Library/pnpm` the rest of `~/Library` is denied, browser profiles included);
     and never the private folder, denied by name wherever it is, with the run's own screenshots folder
     (`<private>/screenshots/<scope>/`) reopened inside it, as its mailbox is inside the denied
     `~/Library`. Real paths compared as the volume does (case on APFS). Codex offers the
@@ -1616,11 +1651,12 @@ The user's standing instructions (`instructions.md`) reach claude through the wo
   notarized, so macOS may show an "rg Not Opened" dialog during runs: harmless (click Done), or clear it
   with `xattr -d com.apple.quarantine <codex dir>/codex-path/rg`.
 
-- **codex-oss**, "Open model (via Codex)", experimental: the codex adapter (same binary, flags,
+- **codex-oss**, "Open model (via Codex)": the codex adapter (same binary, flags,
   permission profile and event parsing) with the model from somewhere else. See "Open models" below.
-  Never the default agent (`agent.list` marks it `experimental: true`).
+  Never the default agent (`agent.list` marks it `experimental: true`, a flag that means only that:
+  open models aren't labelled experimental anywhere people see).
 
-### Open models (`codex-oss`, experimental)
+### Open models (`codex-oss`)
 
 `helper/lib/agents/codex-oss.js`. Codex 0.166 talks to any server speaking OpenAI's **Responses API**
 (`wire_api = "responses"`; the chat-completions wire API is gone from Codex). Ollama, LM Studio and

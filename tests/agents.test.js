@@ -43,9 +43,10 @@ function heldOpen(file, text) {
 const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const cleanups = [];
-test.after(async () => {
-  for (const fn of cleanups.reverse()) { try { await fn(); } catch { /* ignore */ } }
-});
+// (each test's helpers close when it ends, so a run of the file never holds dozens of them at once)
+const cleanUp = async () => { for (const fn of cleanups.splice(0).reverse()) { try { await fn(); } catch { /* ignore */ } } };
+test.afterEach(cleanUp);
+test.after(cleanUp);
 
 // ------------------------------------------------------------------ fake agent
 

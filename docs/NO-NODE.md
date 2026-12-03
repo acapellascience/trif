@@ -88,8 +88,12 @@ testable step), which ships inside the signed package, so the update feed's sign
    release.js for each release, holds the release's package URL and SHA-256 and the runtime pins; it uses
    only `/bin/sh`, `curl`, `tar`, `shasum`/`sha256sum`, `uname`. It downloads and verifies the runtime,
    downloads and verifies the package, then runs `<runtime>/bin/node package/helper/cli.js setup --copy`,
-   which takes over as today. Also published as a release asset. Trust: HTTPS to timsrobot.com, the same
-   kind of trust as npm's registry today; setup then checks the signed feed as updates do.
+   which takes over as today. **Where it lives** (Tim, 11-23): served by timsrobot.com's own code
+   (`site/src/install.js`, written by release.js), never a redirect to a release file: whoever can upload a
+   release asset can't change what the one-liner runs. It changes only with a commit and a site deploy.
+   Trust: HTTPS to timsrobot.com and the site's deploy; everything it downloads is checked against the SHA-256
+   pinned in it (the package's as built, re-checked as GitHub serves it before the module is written; Node's
+   from nodejs.org's SHASUMS256.txt for the pinned version, via helper/runtime.json) before anything runs.
    The extension's "not connected" line and onboarding show this command; an agent can run it too.
 2. **A signed .pkg** (later, optional): double-click, for people without a terminal habit. Needs Tim's
    Developer ID *Installer* certificate and notarytool per release; a per-user install from a .pkg is

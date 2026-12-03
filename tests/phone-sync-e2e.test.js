@@ -362,6 +362,33 @@ test('phone sync end to end, beside the text: switches both ways (the later chan
   const noHint = await ext.nextMods((ms) => ms.some((m) => m.id === 'phone~example.com/clicker' && m.held && !m.held.allowedOn), { since, timeout: 10000 });
   assert.ok(noHint.find((m) => m.id === 'phone~example.com/clicker').held, 'still waiting');
   assert.equal(read('phone~example.com/clicker.js'), onC['example.com/clicker']);
+
+  // Safe mode on the phone switched no-ads off (the mod took the app down): that goes to the computer like any
+  // switch (D15), and from then on nothing the computer says switches it back on on the phone (Tim, 2026-11-22).
+  const safeAt = Date.now();
+  sw['example.com/no-ads'] = { on: false, off: [], at: safeAt, safe: true };
+  const toExt3 = ext.next((m) => m.type === 'phoneSwitches', { timeout: 10000, since: ext.messages.length });
+  await sync(C, onC, { switches: sw });
+  assert.deepEqual((await toExt3).set, [{ id: 'phone~example.com/no-ads', on: false, off: [], at: safeAt }], 'the mark stays the phone\'s');
+  tell({ ...report, 'phone~example.com/no-ads': { on: false, off: [], at: safeAt } });
+  await sleep(300);
+  sw['example.com/no-ads'] = { on: false, off: [], at: safeAt, safe: true }; // (the phone's own record, as it sends it each time)
+  assert.deepEqual((await sync(C, onC, { switches: sw })).plan.switches, []);
+  // The person switches it on in the computer's phone view, later: the phone is told nothing to switch, twice.
+  tell({ ...report, 'phone~example.com/no-ads': { on: true, off: [], at: safeAt + 5000 } });
+  await sleep(300);
+  for (let i = 0; i < 2; i++) {
+    sw['example.com/no-ads'] = { on: false, off: [], at: safeAt, safe: true };
+    const since3 = ext.messages.length;
+    const r = await sync(C, onC, { switches: sw });
+    assert.deepEqual(r.plan.switches, [], `sync ${i + 1}: nothing for the phone`);
+    assert.equal(sw['example.com/no-ads'].on, false);
+    await sleep(200);
+    assert.equal(ext.messages.slice(since3).some((m) => m.type === 'phoneSwitches' && m.set.some((x) => x.id === 'phone~example.com/no-ads')), false, 'and the computer keeps its own');
+  }
+  // Without the mark (the person switched it off and on again there, or an app from before): the later change wins as ever.
+  sw['example.com/no-ads'] = { on: false, off: [], at: safeAt };
+  assert.deepEqual((await sync(C, onC, { switches: sw })).plan.switches, [{ id: 'example.com/no-ads', on: true, off: [], at: safeAt + 5000 }]);
 });
 
 // Tim, 11-19: "half the time they say not synced". The phone syncs 3 s after its last switch (PhoneSync.Scheduler) and

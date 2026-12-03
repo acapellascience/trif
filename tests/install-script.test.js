@@ -82,6 +82,36 @@ test('installScript: every value written in, unix archives only, valid sh; refus
   assert.throws(() => fill({ packageSha256: 'abc' }), /64 hex/);
   assert.throws(() => fill({ pins: { ...R.PINS, archives: {} } }), /no archive for/);
   assert.throws(() => rel.installScript(`${TEMPLATE}@@OTHER@@`, { version: '0.4.0', packageUrl: 'https://x.test/a.tgz', packageSha256: 'c'.repeat(64), pins: R.PINS }), /unknown @@OTHER@@/);
+  assert.throws(() => fill({ pins: { ...R.PINS, base: 'https://mirror.example/node/' } }), /isn't https:\/\/nodejs\.org\/dist\//, 'the runtime comes from nodejs.org\'s folder for the pinned version');
+});
+
+test('installModule: the site\'s module serves the script byte for byte; refuses one with a placeholder or no pin', async () => {
+  const s = fill();
+  const text = rel.installModule(s, '0.4.0');
+  assert.ok(rel.INSTALL_MODULE.endsWith(path.join('site', 'src', 'install.js')));
+  const file = path.join(tempDir('install-js-'), 'install.mjs');
+  fs.writeFileSync(file, text);
+  const m = await import(require('url').pathToFileURL(file).href);
+  assert.strictEqual(m.INSTALL_SH, s);
+  assert.strictEqual(m.INSTALL_VERSION, '0.4.0');
+  const { installer } = await import('../site/src/index.js');
+  assert.strictEqual(await installer(new Request('https://timsrobot.com/install.sh'), m.INSTALL_SH).text(), s);
+  assert.throws(() => rel.installModule(TEMPLATE, '0.4.0'), /filled-in/);
+  assert.throws(() => rel.installModule(s.replace(/^PACKAGE_SHA256=.*$/m, "PACKAGE_SHA256=''"), '0.4.0'), /no pinned package/);
+  assert.throws(() => rel.installModule(s, 'x'), /bad version/);
+  // (the committed module: none yet, or a filled-in script)
+  const { INSTALL_SH } = await import('../site/src/install.js');
+  if (INSTALL_SH !== null) assert.doesNotThrow(() => rel.installModule(INSTALL_SH, '0.0.0'));
+});
+
+test('checkPublished: the release\'s package as served must be the one the installers (install.sh, install.ps1) pin', async () => {
+  const body = Buffer.from('the package');
+  const sum = require('crypto').createHash('sha256').update(body).digest('hex');
+  await rel.checkPublished('https://x.test/p.tgz', sum, { fetch: async () => body, wait: 0 });
+  await assert.rejects(rel.checkPublished('https://x.test/p.tgz', sum, { fetch: async () => Buffer.from('another'), wait: 0 }), /not the .* the installer pins/);
+  let n = 0;
+  await rel.checkPublished('https://x.test/p.tgz', sum, { fetch: async () => { if (++n < 3) throw new Error('404'); return body; }, wait: 0 });
+  await assert.rejects(rel.checkPublished('https://x.test/p.tgz', sum, { fetch: async () => { throw new Error('404'); }, tries: 2, wait: 0 }), /couldn't fetch/);
 });
 
 // A static file server in its own process.
@@ -180,10 +210,10 @@ test('the front door: one install command, the same in the extension, the CLI an
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
   assert.ok(readme.includes('```sh\n   ' + P.INSTALL_COMMAND + '\n   ```'), 'README install step 1 shows it');
   assert.doesNotMatch(readme, /^- Node 18 or newer/m, 'Node is no longer a requirement');
-  // (The site serves no /install.sh for now, and never a redirect to a release's file: main b4febdf. The
-  // installer comes back served from the site itself: tests/site.test.js.)
   const site = fs.readFileSync(path.join(__dirname, '..', 'site', 'src', 'index.js'), 'utf8');
-  assert.doesNotMatch(site, /releases\/latest\/download\/install\.(sh|ps1)/, 'no redirect to a release file');
+  assert.ok(site.includes(`pathname === '${new URL(P.INSTALL_URL).pathname}') return installer(request, INSTALL_SH)`), 'timsrobot.com serves that path itself');
+  assert.ok(site.includes(`pathname === '${new URL(P.WINDOWS_INSTALL_URL).pathname}') return installerWindows(request, INSTALL_PS1)`), 'and Windows\' installer');
+  assert.doesNotMatch(site, /releases\/(latest\/)?download\/install\.(sh|ps1)/, 'never a release file');
   const { COMMANDS } = require('../helper/lib/help');
   assert.match(COMMANDS.setup.details, /^First time: curl -fsSL https:\/\/timsrobot\.com\/install\.sh \| sh /);
   assert.ok(COMMANDS.setup.examples.includes(P.INSTALL_COMMAND));

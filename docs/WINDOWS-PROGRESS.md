@@ -576,22 +576,109 @@ b4febdf (no /install.sh redirect, `88975de`); docs/NO-NODE.md "Windows" has the 
   has `navigator.platform` "win32" (the extension reads the browser's userAgent); PowerShell passes
   `chrome,edge` as an array (quote it); PowerShell's errors as CLIXML ("#< CLIXML" was all doctor said).
 
+## Merge of 0.4.0 (12-03)
+
+Tim (12-03): "let's merge what we've done into windows". Local only, **never pushed** (see the first item under
+"Before a Windows release").
+- **Merges**: `windows-security` (ec75fab: the security fixes ahead of 0.4.0 and the organization settings on
+  Windows) into `windows` as f513b58 (2 conflicts, both import/export lists: unions); then `release-0.4.0`
+  (87d6a26, the finished Mac 0.4.0) as 29cbd8e (67 conflicts). CHANGELOG.md and every version number are
+  0.4.0's; Windows' own release notes come later.
+- **How the 67 were resolved.** Shared behaviour and words are 0.4.0's; Windows code paths were kept and put
+  back onto 0.4.0's versions:
+  - 38 files `windows` had only from the security fixes' branch, with no Windows change of its own (the sandbox,
+    powers, PSL, site data, tab locks, the guides...): 0.4.0's, whole. 0.4.0 has the same fixes squashed, a few
+    refined since, and its comments without the review's identifiers. The fixes' review files (the report, its
+    notes, the proofs, `tests/review-5.2*.test.js`) are gone from the tree, as in 0.4.0, whose
+    `tests/guards*.test.js` are the same tests; `guards.test.js` took windows' one change (runs.js
+    `_serveBox` opens with `O_NOFOLLOW || 0`). The review's identifiers were also taken out of Windows' own
+    comments and these docs.
+  - Combined by hand: `claude-managed.js` (Windows' sources: Program Files through ProgramW6432, HKLM's and
+    HKCU's `Settings`, and `unreadable` stopping a run on Windows, beside 0.4.0's `machine`: a registry policy
+    counts as one on this computer, so no personal-login offer; a test says so); `codex-managed.js` (0.4.0's,
+    which already reads Codex's Windows files, plus a note on why it matters more there) and its test (0.4.0's,
+    windows' extra Windows test, the stand-in-Codex helper tests skipped on Windows: reason `fake-agent`);
+    `codex.js` and `agents/index.js` (windowsConfig and the no-shell text beside 0.4.0's); `runs.js` and
+    `stage.js` (every Windows check that doesn't lean on `O_NOFOLLOW`, and the stage's path checks, kept: no
+    check dropped on either side); `doctor.js` (the streaming steps, and 0.4.0's store and two-TRIFs checks);
+    `setup.js` (Windows' Explorer steps for Load unpacked inside 0.4.0's "From a checkout / Until TRIF is on
+    the Chrome Web Store" line; 0.4.0's Web Store branch as it is); `paths.js`, `host.js` (pipes beside 0.4.0's
+    caller ID: `trif-host.bat` passes `%*`, so Chrome's origin reaches host.js on Windows too).
+  - **The installers**: 0.4.0 now serves install.sh from the site's own code (`site/src/install.js`), as
+    windows did install.ps1 (`site/src/install-windows.js`). Both now: `/install.sh` and `/install.ps1` in
+    `site/src/index.js`; release.js writes both modules after one `checkPublished` of the package (and
+    `checkWindowsPins` first); no installer is a release file. Both modules are `null` until a release.
+  - `skill/build.js` copies `env.js` again (windows' `pathcheck.js` needs it; 0.4.0's list didn't have it).
+  - Regenerated, not merged: `site` (build-demo, build-phone), `scripts/psl.js --copies` (the 12-03 list),
+    `skill/build.js`, `mobile/prepare.js`, `docs/EXPLAIN.md`. (0.4.0's own `skill/trif/scripts/lib/psl-data.js`
+    is still 11-21's list; here it's made again from 12-03's.)
+- **Tests on the Mac** (12-03): unit, `npm test`: 1429 tests, 1391 pass, 0 fail (after two tests were brought
+  up to the merge: claude-managed's Windows `none` has `machine`, checkPublished's message says "the
+  installer pins"), 36 skipped: 28 browser tests (run below), 2 clean-machine (opt-in), 6 Windows-only.
+  Browser tests, one file at a time (TRIF_BROWSER_TESTS=1, headless Chrome for Testing 156, muted, a 1.5 GB
+  watchdog): all 15 files pass, 31 tests, 0 failures, none killed (capture-grant 1, cdp-page 1, clickjack 1, dictation 1, css 1, guards 1, inview 2, load-power 1, phone-link 1, phone-helper 2, phone 6, phone-window 3, rules 1, sandbox 4, skill 7).
+- **Not run on Windows**: the VM was off (and starting it isn't for a merge to do); no CI, since nothing here
+  is pushed. The steps for it are below.
+
+### Before a Windows release
+
+1. **History before pushing.** `windows` now has the security fixes' unsquashed commits in its history
+   (through windows-security: the review's report and its proofs of holes, deleted from the tree but in the
+   commits). Pushing `windows` publishes them, so: not before 0.4.0 is out, and even then only if Tim wants
+   that history public. Otherwise rebuild the branch first, e.g. a new branch from `origin/windows` with
+   `git merge --squash` of this one (one commit, the same tree).
+2. **Tim approves `docs/WINDOWS-STRINGS.md`**. 3c–3f are 0.4.0's settled words now (docs/CODEX-ORG-STRINGS.md
+   D1–D4); the rest still waits, README's Windows section among them.
+3. **One full pass in the VM**: the unit tests (steps below), then `docs/WINDOWS.md` "Trying it on a Windows
+   11 ARM VM", in Chrome and in Edge, with the organization-settings probe (steps below).
+4. **CI on Windows** once it may be pushed: windows.yml (Node 18 and 22, clean-machine, the browser in
+   Chrome and Edge) and windows-fence.yml on this merge. Nothing since aba567d has run there.
+5. What's new in 0.4.0, checked for Windows:
+   - **The phone link and sync**: the Windows announcer (trif-dnssd.exe, the same `_trif._tcp` record) and the
+     firewall note came with the merge unchanged; 0.4.0's later phone-link changes (sync caps, the approval
+     hints, "Agent on this site: Off" for a phone's run) are plain Node and pass here, but have not run on
+     Windows. To do: step 13 of the VM pass (pairing an iPhone, Bridged networking) on this build.
+   - **The Chrome Web Store**: the store ID (kohdkiefholcjcoennnaldeobgbembkn) is in every manifest's
+     `allowed_origins` on Windows too (one `manifestFor`), and host.js reads the caller's origin there
+     (`%*`). Not ready: `STORE_LISTED` is false, so Windows setup still says Load unpacked (with Explorer);
+     once listed, setup's store branch opens nothing in Chrome on Windows (`openInChrome` is the Mac's `open
+     -a`): it only prints the link. The listing's text (CHROMEWEBSTORE.md "A Mac or Linux computer (Windows
+     isn't supported yet)", store/REVIEW_RISKS.md) needs a Windows line when Windows ships; the README's
+     Windows section says Load unpacked.
+   - **No-Node install**: install.ps1 and its site route are in; `site/src/install-windows.js` is `null` until
+     the Windows release runs release.js, so `/install.ps1` is a 404 until that release's site deploy (as
+     `/install.sh` is until 0.4.0's). The clean-machine CI job and the VM's `--safe` pass were last run at
+     aba567d, before this merge: run both again.
+   - **Org settings**: 0.4.0's Codex checks (`/etc/codex/*`, the Mac's MDM keys) and Windows' (ProgramData,
+     `~\.codex`) are one module now; the real-Windows probe (`tests/windows-managed-probe.js`) hasn't run yet.
+   - **Open models** are no longer "experimental" in 0.4.0; on Windows their chats stay off
+     (`WINDOWS_RUN_AGENTS`), as before. Tim decides whether that holds for the Windows release.
+   - **The site**: `/windows` is still the waitlist; it and the home page's lines need the Windows release's
+     words then.
+
+### Tim's VM steps (12-03; Windows 11 ARM, Parallels; ~15 minutes)
+
+1. Start the VM (Parallels). In an ordinary PowerShell, take a copy of `windows` from the Mac (read only; not
+   into `C:\Users\tim\trif`, which stays as it is):
+   `git -c "safe.directory=*" clone --no-hardlinks -b windows \\Mac\Home\WebMods $env:TEMP\trif-win`
+   then `cd $env:TEMP\trif-win`, and check `git log --oneline -1` says 29cbd8e (or later).
+2. The unit tests: `npm test` (Node 22). Expect every test to pass or skip; skips on Windows say why
+   (`tests/windows-skips.json`). If it's long, `node --test --test-timeout=180000 --test-concurrency=1
+   tests\claude-managed.test.js tests\codex-managed.test.js tests\windows.test.js tests\windows-runs.test.js
+   tests\agents.test.js tests\install-script.test.js tests\phone-link-windows.test.js tests\guards.test.js`
+   first: those are where the merge touched Windows code.
+3. `node tests\windows-managed-probe.js`, then in PowerShell **run as administrator** `node
+   tests\windows-managed-probe.js --admin`: expect `VERDICT` all `true` each time (step 3–4 of the 11-27 steps
+   below say what each checks).
+4. `node tests\windows-clean-machine.js --safe` (as on 11-23): the no-Node install on this build.
+5. `Remove-Item -Recurse -Force $env:TEMP\trif-win`. Send me the output of 2–4.
+
 ## Next step
 
-**Nothing is left on the checklist: the goal was complete as of round 7, and the item added after it is
-done in round 8**, each proven on windows-latest (the links under "Done this round" and the rounds
-before). What's left isn't the loop's:
-- **Tim's**: the first pass on a real Windows desktop, a Windows 11 ARM VM in Parallels (the checklist in
-  `docs/WINDOWS.md`, "Trying it on a Windows 11 ARM VM (Parallels)"); the texts in `docs/WINDOWS-STRINGS.md`
-  (README's Windows section among them); and the merge to main and a release, which no round does.
-- **If another round runs anyway**, in this order, none of it required by the goal: the flakes on
-  the Windows runner (Node 22, 11-20: "run: page error gives exit 1…" in `tests/cli.test.js`, exit 1 with
-  an empty stderr; Node 18: "mod.delete / mod.restore…" in round 8: a run's request unanswered for 10 s; the 5 s waits:
-  "agent.running lists the runs still going…" in round 7, the six
-  `tests/cli.test.js` ones in round 6: longer waits there, or the helper's log printed when one fails);
-  an attempt at a junction and a hard link from inside the fence (`tests/windows-fence/run.js`); other
-  sites' folder names out of Claude Code's argv on Windows (round 6's note); the open model, which is out
-  of scope until Tim says otherwise.
+**The merge of 0.4.0 is done (12-03, above).** Next: "Before a Windows release" in that section, Tim's
+items first (the strings, the VM pass, whether to push this history). The checklist's goal stays complete
+(rounds 7 and 8); the older optional items (the Windows runner's flakes, a junction and a hard link from
+inside the fence, other sites' folder names out of Claude Code's argv, the open model) still stand.
 
 ## Notes for next round
 
@@ -719,3 +806,90 @@ before). What's left isn't the loop's:
 - **A flake on windows-latest, Node 18** (round 7, once): "agent.running lists the runs still going…"
   timed out after 5 s waiting for the run's first text; green on `gh run rerun <id> --failed` (which runs
   the whole workflow's jobs again under new job ids).
+
+## Organization settings on Windows (built on the local branch windows-security, 11-23; merged 12-03)
+
+Built on a local branch from `windows` that also carried the security fixes ahead of 0.4.0, before they
+were released; merged into `windows` on 12-03 (below).
+- **Organization settings** (Tim approved; first built as a switch-off, then, at Tim's word on 11-23, as the fix): TRIF reads
+  Claude Code's managed settings on Windows, where the docs put them
+  (code.claude.com/docs/en/managed-settings, "Where each mechanism stores the policy" and "How Claude Code
+  combines managed sources"): the server-managed cache `%USERPROFILE%\.claude\remote-settings.json`; the
+  `Settings` value (REG_SZ or REG_EXPAND_SZ, JSON) under `HKLM\SOFTWARE\Policies\ClaudeCode`;
+  `C:\Program Files\ClaudeCode\managed-settings.json` and `managed-settings.d\*.json` (and %ProgramFiles%'s
+  folder if that's elsewhere; never the legacy `C:\ProgramData\ClaudeCode`, which the docs say Claude Code no
+  longer reads); and HKCU's `Settings` under the same path, user-writable, which Claude Code reads only when no
+  admin source is there. Each source is checked on its own, as on the Mac (`effects`, the same rules). The
+  registry is read with reg.exe (`win/registry.js readValue`): each key is looked for in its parent's
+  subkey list from `<hive>\SOFTWARE` down, so "not there" never depends on reg.exe's translated messages;
+  REG_EXPAND_SZ comes as hex(2) and is decoded, unexpanded. Broken (not JSON, not an object, not a string,
+  empty): an error in the log, as on the Mac, since Claude Code refuses to start with it. **There but
+  unreadable** (a file or `managed-settings.d` the system won't open, a key access is denied to, a parent key
+  that can't be listed, reg.exe not starting): on Windows the run doesn't start (`check` adds the break
+  "can’t be read by TRIF (<where>)", draft 3b), since TRIF's reg.exe read can fail where Claude Code's own
+  doesn't; on the Mac, logged, as before. Chats from the panel stay on on Windows; `panelRunsOff` is as on
+  `windows`. **Codex**: not gated, as on the Mac, where TRIF reads nothing of Codex's organization settings
+  beforehand (`codex.js` only notices Codex saying its requirements replaced TRIF's profile, mid-run).
+  `$TRIF_CLAUDE_MANAGED_DIR` (tests) stands in for every source, the registry's values as files
+  `HKLM.Settings` and `HKCU.Settings` there.
+- Tests: `tests/claude-managed.test.js` "claude-managed on Windows: …" (the folders; files allowing,
+  forbidding, absent, broken, unreadable; the registry through `tests/fake-powershell.js makeFakeReg`, which
+  now has named values, subkey listing, access denied and a reg.exe that won't start).
+- Only Windows can show: reg.exe's real export of a policy key (its layout, REG_EXPAND_SZ's hex(2) lines),
+  listing `HKLM\SOFTWARE\Policies` without administrator rights, `%ProgramFiles%` on an ARM64 Windows, and
+  a real policy (Group Policy or a hand-made key) loosening a chat: it should stop with "Use Claude Code
+  anyway".
+
+### windows-security, 11-27: the catch-up before the Windows release
+
+- **Merged** the security fixes' branch at 6f9e413 (fc45ec0, no conflicts: two test files).
+- **Against the docs as of 11-27** (code.claude.com/docs/en/managed-settings and settings-reference): the
+  places TRIF reads are still the ones documented (Program Files, HKLM and HKCU's `Settings`, the
+  server-managed cache; not `C:\ProgramData\ClaudeCode`). New since 11-23 and now handled:
+  - **`policyHelper`**: a program the MDM profile, HKLM or a managed file names, run by Claude Code at start;
+    its output *becomes* the managed settings. TRIF can't see what it will say, so it loosens ("come from a
+    program (<path>) whose answer TRIF can’t check", draft 3c): asked, as any loosening setting. Not from HKCU,
+    server-managed settings or an entry with no path, which Claude Code ignores. In `effects`, so **on the Mac
+    too** once this branch merges (the Mac had the same gap; the 0.4.0 line has it).
+  - `systemDirs` reads ProgramW6432's folder first (a 32-bit node.exe's ProgramFiles is "Program Files (x86)").
+  - Not acted on: `managedSourcesBehavior` (TRIF already checks every source on its own, a superset);
+    host-supplied parent settings (TRIF starts the CLI, passes none); `managed-mcp.json` (runs use
+    `--strict-mcp-config`; an allow rule for an `mcp__` tool already loosens).
+- **Codex on Windows** (learn.chatgpt.com/docs/enterprise/managed-configuration): `requirements.toml` in
+  `%ProgramData%\OpenAI\Codex\`, the legacy `managed_config.toml` in `~\.codex\` (no registry, no Group
+  Policy documented). "Managed layers override" `-c`, and `--ignore-user-config` skips only `config.toml`
+  (Codex 0.166's own help, and "Overridden by legacy managed_config.toml" among its strings), so such a file
+  could turn back on the shell that `windowsConfig` switches off. `codex-managed.js` + `codex.js preflight`:
+  either file with anything beyond comments in it stops the run unless the user chose "Use Codex anyway"
+  (drafts 3d, 3e); one there but unreadable stops it (3f). TOML isn't parsed (no new package), so a
+  requirements file that only restricts is asked about too. Cloud requirements aren't on the computer:
+  Codex's own notice stops the run, as on the Mac (`sandboxOverridden`). The Mac and Linux read nothing here.
+  **Same gap on the Mac, not fixed here**: `/etc/codex/managed_config.toml` and the MDM `config_toml_base64`
+  sit above TRIF's `-c` there too (its permission profile); worth the same preflight on the release line.
+- Tests (Mac, by file): claude-managed 13 (2 new), codex-managed 4 (new), agents 63, codex-sandbox 9,
+  windows 20, windows-runs 9, guards 20, guards-helper 18, open-models 17, agent-keys 6,
+  run-sandbox 3, sandbox-fixes 4, phone-link-windows 5: all pass. The new ones failed first (5850397).
+  Every test helper now gets `TRIF_CODEX_MANAGED_DIR` beside `TRIF_CLAUDE_MANAGED_DIR`.
+- **Not run on Windows yet**: this branch is never pushed, so no CI; the VM was off and starting it would
+  open a Parallels window on Tim's Mac. `tests/windows-managed-probe.js` (from whole-box round 12's probe, which
+  passed on windows-latest against the real claude.exe) is for the VM.
+
+#### Tim's VM steps (Windows 11 ARM, Parallels; ~10 minutes)
+
+1. Start the VM. In an ordinary PowerShell, take a copy of this branch from the Mac (read only; not into
+   `C:\Users\tim\trif`, which stays as it is):
+   `git -c "safe.directory=*" clone --no-hardlinks -b windows-security \\Mac\Home\WebMods $env:TEMP\trif-sec`
+   then `cd $env:TEMP\trif-sec`.
+2. The unit tests on Windows:
+   `node --test --test-timeout=180000 --test-concurrency=1 tests\claude-managed.test.js tests\codex-managed.test.js tests\windows.test.js tests\windows-runs.test.js tests\agents.test.js`
+   Expect every test to pass or skip (codex-managed's unreadable test skips on Windows).
+3. `node tests\windows-managed-probe.js`: expect `VERDICT` all `true` (nothing unreadable without
+   administrator rights; Program Files on ARM64; reg.exe's real REG_SZ and REG_EXPAND_SZ export).
+4. In PowerShell **run as administrator**, same folder: `node tests\windows-managed-probe.js --admin`. It
+   refuses if a policy is already there; it writes a stand-in policy to `C:\Program Files\ClaudeCode`, HKLM,
+   HKCU and `C:\ProgramData\OpenAI\Codex` in turn and takes each out. Expect `VERDICT` all `true`:
+   claude.exe used each source, TRIF listed it and asked.
+5. Optional, through the panel: with the step-4 policy by hand (`reg add HKCU\SOFTWARE\Policies\ClaudeCode /v
+   Settings /t REG_SZ /d "{\"permissions\":{\"allow\":[\"Bash\"]}}" /f`), a chat with Claude Code shows the
+   "Use Claude Code anyway" card; `reg delete HKCU\SOFTWARE\Policies\ClaudeCode /f` after.
+6. `Remove-Item -Recurse -Force $env:TEMP\trif-sec`. Send me the output of 2–4.

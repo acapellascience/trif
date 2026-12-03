@@ -137,13 +137,24 @@ test('webmods.dev (the address before 0.2.0) redirects to the same place on tims
   assert.equal((await worker.fetch(new Request('https://timsrobot.com/'), e)).status, 200);
 });
 
-test('/install.sh is not a redirect to a release file (for now there is none)', async () => {
-  const [{ default: worker }] = await load();
+test('/install.sh is the site\'s own: install.js\'s script, never a redirect; a 404 before a release has one', async () => {
+  const [{ default: worker, installer }] = await load();
+  const { INSTALL_SH } = await import('../site/src/install.js');
   for (const method of ['GET', 'HEAD']) {
     const res = await worker.fetch(new Request('https://timsrobot.com/install.sh', { method }), env());
-    assert.notEqual(res.status, 302);
-    assert.equal(res.headers.get('Location'), null);
+    assert.equal(res.headers.get('Location'), null, 'no redirect');
+    assert.equal(res.status, INSTALL_SH ? 200 : 404);
   }
+  const script = "#!/bin/sh\nPACKAGE_SHA256='" + 'a'.repeat(64) + "'\n";
+  const res = installer(new Request('https://timsrobot.com/install.sh'), script);
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), script, 'the text as release.js wrote it');
+  assert.match(res.headers.get('Content-Type'), /^text\/x-shellscript/);
+  assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(await installer(new Request('https://timsrobot.com/install.sh', { method: 'HEAD' }), script).text(), '');
+  assert.equal(installer(new Request('https://timsrobot.com/install.sh', { method: 'POST' }), script).status, 405);
+  assert.equal(installer(new Request('https://timsrobot.com/install.sh'), '<html>').status, 404, 'only a shell script');
+  assert.equal((await worker.fetch(new Request('https://www.timsrobot.com/install.sh'), env())).headers.get('Location'), 'https://timsrobot.com/install.sh', 'www goes to the bare name first');
 });
 
 test('/install.ps1 is the site\'s own: install-windows.js\'s script, never a redirect; a 404 before a release has one', async () => {
@@ -650,4 +661,38 @@ test('/clip: the iPhone app\'s Home Screen icon page: only a TRIF icon is accept
   const js = await worker.fetch(new Request('https://timsrobot.com/clip.js'), env());
   assert.strictEqual(js.status, 200);
   assert.doesNotMatch(await js.text(), /fetch\(|XMLHttpRequest|sendBeacon|document\.cookie|localStorage|sessionStorage/);
+});
+
+// ---- the phone app (extension/phoneapp.js PHONE_APP_URL: TestFlight's public link once it exists) ------------
+// (/phone's harnesses, mods, links and files: tests/phone-page.test.js)
+test('the phone app: no link yet, /phone says it is coming and the home page has nothing about it; with one, both', async () => {
+  const [{ default: worker }] = await load();
+  const { PHONE_APP_URL } = await import('../extension/phoneapp.js');
+  const { homePage, phonePage } = await import('../site/src/pages.js');
+  const e = env();
+  const get = async (p) => worker.fetch(new Request(`https://timsrobot.com${p}`), e);
+  for (const p of ['/phone', '/phone/']) assert.equal((await get(p)).status, 200, p);
+  if (PHONE_APP_URL === null) {
+    const home = await (await get('/')).text();
+    assert.doesNotMatch(home, /testflight|href="\/phone"|phone-line/i);
+    assert.doesNotMatch(await (await get('/phone')).text(), /testflight\.apple|Get the beta|link above/i);
+  } else {
+    assert.match(await (await get('/')).text(), /<a href="\/phone">/);
+  }
+  for (const none of [null, 'javascript:alert(1)', 'http://testflight.apple.com/join/x']) {
+    const page = phonePage(none);
+    assert.doesNotMatch(page, /testflight\.apple|Get the beta|link above/i);
+    assert.match(page, /The public beta's link is coming soon\./);
+    assert.doesNotMatch(homePage({ appUrl: none }), /href="\/phone"|testflight/i);
+  }
+  const url = 'https://testflight.apple.com/join/AbCd1234';
+  assert.match(homePage({ appUrl: url }), /<p class="small phone-line">And for your phone: <a href="\/phone">TRIF browser<\/a>, in beta on iPhone\.<\/p>/);
+  const page = phonePage(url);
+  assert.match(page, /<title>TRIF on your phone · TRIF<\/title>/);
+  assert.match(page, new RegExp(`<a class="btn" href="${url}" target="_blank" rel="noopener">Get the beta</a>`));
+  assert.doesNotMatch(page, /coming soon/);
+  // (the code beside it: drawn from the same link, filled squares on white, no script)
+  assert.match(page, /<svg viewBox="0 0 \d+ \d+" role="img" aria-label="The code for the TRIF app" shape-rendering="crispEdges"><rect [^>]*fill="#fff"\/><path d="M[^"]+" fill="#000"\/><\/svg>/);
+  assert.doesNotMatch(page, /<script/);
+  assert.match(page, /@media \(max-width: 720px\), \(pointer: coarse\) \{ \.phone-qr \{ display: none; \} \.add \{ display: inline-block; \} \}/);
 });

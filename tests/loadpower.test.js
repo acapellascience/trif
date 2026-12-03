@@ -148,7 +148,8 @@ test('the answer: JSON or text only, up to 2 MB (said or streamed), and never on
   assert.deepEqual(await readLoad(response({ type: 'text/plain', chunks: ['{"a":1}'] }), { ...o, as: 'json' }), { status: 200, ok: true, type: 'json', data: { a: 1 } });
   assert.deepEqual(await readLoad(response({ status: 404, type: 'text/html', chunks: ['<p>no</p>'] }), o), { status: 404, ok: false, type: 'text', data: '<p>no</p>' });
   await assert.rejects(readLoad(response({ chunks: ['not json'] }), o), /isn't JSON/);
-  // (another site, after a redirect: refused, the answer thrown away; the same site's other path is fine)
+  // (no redirect is followed, guards.test.js; were an answer to come from another site all the
+  // same, it's refused, thrown away unread)
   const away = response({ url: 'https://evil.example/steal' });
   await assert.rejects(readLoad(away, o), /sent it on to another site \(https:\/\/evil\.example\)/);
   assert.ok(away.cancelled, 'its body isn\'t read');
@@ -197,8 +198,8 @@ test('the hold: the power\'s line names the addresses; with a read it warns "Tog
   const needs = (powers, args = { load: [FEED] }) => bp.powerNeeds({ site: 'x.com', powers, powerArgs: args });
   const own = needs(['load']);
   assert.deepEqual(own.map((n) => [n.key, n.soft]), [[`power:load:${FEED}`, false]], 'it holds, by its addresses (another address asks again)');
-  assert.equal(own[0].fact, 'can load data from tweetstack.app (/api/feed), without your cookies, and can\'t put what\'s on this page into those addresses');
-  assert.equal(needs(['load'], { load: ['https://a.example/x', 'https://a.example/y?p={1-5}', 'https://www.b.example/'] })[0].fact, 'can load data from a.example (/x, /y), b.example (/), without your cookies, and can\'t put what\'s on this page into those addresses');
+  assert.equal(own[0].fact, 'can load data from tweetstack.app (/api/feed), without your cookies. It can\'t put what\'s on this page into them, only choose which of them it loads, and when');
+  assert.equal(needs(['load'], { load: ['https://a.example/x', 'https://a.example/y?p={1-5}', 'https://www.b.example/'] })[0].fact, 'can load data from a.example (/x, /y), b.example (/), without your cookies. It can\'t put what\'s on this page into them, only choose which of them it loads, and when');
   for (const r of C.READS) {
     const ws = needs([r, 'load']).filter((n) => n.power === 'together');
     assert.deepEqual(ws.map((n) => n.key), [`power:together:${C.keyOf([r, 'load'])}`], r);
@@ -280,7 +281,7 @@ test('trif check on a mod with load: its hold, the rules, and the warning with a
   const f = writeMod(home, 'x.com', 'feed.js', `${head(`load ${FEED}`)}const r = await trif.load('https://tweetstack.app/api/feed?page=1');\ntrif.log(r.status);\n`);
   let r = await runCli(['check', f], { home });
   assert.equal(r.code, 0, r.stderr + r.stdout);
-  assert.match(r.stdout, /^- it can load data from tweetstack\.app \(\/api\/feed\), without your cookies, and can't put what's on this page into those addresses$/m);
+  assert.match(r.stdout, /^- it can load data from tweetstack\.app \(\/api\/feed\), without your cookies. It can't put what's on this page into them, only choose which of them it loads, and when$/m);
   assert.match(r.stdout, /trif\.load\(url\) reaches only these, read only \(GET, no cookies\), fetched by TRIF outside the page, so the page's Content Security Policy doesn't apply/);
   assert.match(r.stdout, /TRIF finds nothing in it that the sandbox would refuse/);
   const g = writeMod(home, 'x.com', 'feed2.js', `${head(`load ${FEED}, read-drafts`)}await trif.load('https://tweetstack.app/api/feed');\n`);

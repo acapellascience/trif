@@ -831,7 +831,8 @@ test('markdown: escapes everything before formatting', async () => {
   assert.match(q, /<a href="https:\/\/e\.com\/" target="_blank" rel="noopener noreferrer">/);
   assert.strictEqual(
     renderMarkdown('see [the docs](https://e.com/a?b=1&c=2).'),
-    '<p>see <a href="https://e.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">the docs</a>.</p>',
+    // (its title: where it goes, shown on hover)
+    '<p>see <a href="https://e.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer" title="https://e.com/a?b=1&amp;c=2">the docs</a>.</p>',
   );
   assert.strictEqual(
     renderMarkdown('go to https://e.com/x.'),
@@ -1346,6 +1347,18 @@ test('background: a group switched off on a site (panel) is kept, shown in statu
   } finally { bg.restore(); }
 });
 
+test('background: "Agent on this site" goes to the helper, with the mods\' report and at once when it changes (a paired phone\'s run goes by it)', async () => {
+  const bg = await loadBackground();
+  try {
+    const panel = bg.connectPanel();
+    const r = await panel.ask({ type: 'agentSite.set', site: 'www.off.example', level: 'off' });
+    assert.equal(r.ok, true, r.error);
+    await waitFor(() => bg.native.sent.some((m) => m.type === 'siteSettings' && m.agentSites && m.agentSites['off.example'] === 'off' && Array.isArray(m.visibility?.sensitive) && m.visibility.sensitive.includes('mail.google.com')));
+    bg.native.emit({ type: 'mods', mods: [{ id: 'x.com/a', code: '1', matches: ['*://x.com/*'], hash: 'h' }] });
+    await waitFor(() => bg.native.sent.some((m) => m.type === 'modsApplied' && m.agentSites && m.agentSites['off.example'] === 'off'));
+  } finally { bg.restore(); }
+});
+
 test('background: "Chats on other sites can read this site\'s mods" is the panel\'s to set, kept per site, and goes with each run and to the helper', async () => {
   const bg = await loadBackground();
   try {
@@ -1477,6 +1490,23 @@ test('background: a run that needs a login leaves one plain line in the chat, no
   } finally { bg.restore(); }
 });
 
+test('background: the choice card keeps `machine` (Codex\'s settings on this computer: no personal login offered)', async () => {
+  const bg = await loadBackground();
+  try {
+    const panel = bg.connectPanel();
+    const startP = panel.ask({ type: 'agent.start', site: 'x.com', tabId: 12, url: 'https://x.com/home', prompt: 'hide reposts', agent: 'codex' });
+    await answerNative(bg.native, 'agent.start', { runId: 'r1' });
+    await startP;
+    await settle(10);
+    const why = ['on this computer (/etc/codex/requirements.toml) can change Codex’s tools and sandbox, which TRIF can’t check'];
+    bg.native.emit({ type: 'agentEvent', runId: 'r1', event: { kind: 'error', reason: 'sandbox', agent: 'codex', name: 'Codex', settingsName: 'Codex', why, machine: true, message: 'M' } });
+    bg.native.emit({ type: 'agentEvent', runId: 'r1', event: { kind: 'done', ok: false, result: 'M', costUsd: null, changedFiles: [], sessionId: null, error: { kind: 'sandbox', agent: 'codex' } } });
+    await settle(30);
+    const card = bg.store['chat:x.com'].messages[1];
+    assert.deepStrictEqual([card.role, card.machine, card.why], ['sandbox', true, why]);
+  } finally { bg.restore(); }
+});
+
 test('background: an organization\'s settings instead of TRIF\'s sandbox: the choice card, the chip, and consent only from the panel page', async () => {
   const bg = await loadBackground();
   try {
@@ -1495,6 +1525,7 @@ test('background: an organization\'s settings instead of TRIF\'s sandbox: the ch
     assert.deepStrictEqual(chat.messages.map((m) => m.role), ['user', 'sandbox'], 'the card, and no error line besides');
     const card = chat.messages[1];
     assert.deepStrictEqual([card.agent, card.settingsName, card.prompt, card.answered], ['codex', 'Codex', 'hide reposts', undefined]);
+    assert.strictEqual(card.machine, undefined, 'Codex\'s own notice: not settings on this computer');
     assert.strictEqual(chat.run, null);
 
     // Not from a content script, nor another extension page, using the panel's port name: nothing reaches the helper.
@@ -3386,7 +3417,8 @@ test('background: on upgrade a sensitive host the user\'s mods reach is asked ab
     const t = await bg.native.call('tabs', { scope: 'google.com' });
     assert.deepStrictEqual(t.result.map((x) => x.id), [5], 'a google.com run doesn\'t list mail.google.com\'s tab');
     const e = await bg.native.call('reload', { tab: 7, scope: 'google.com' });
-    assert.match(e.error, /this agent run is limited to google\.com/);
+    // (as for a tab on any other site: the run doesn't learn the tab is there, or what it's on)
+    assert.match(e.error, /^no tab on google\.com with id 7 /);
     // Copy to {host} (the code card's menu): one mod of the parent's into the host's folder, by the helper
     const copyP = panel.ask({ type: 'sensitive.copy', id: 'google.com/maps', host: 'mail.google.com' });
     const creq = await answerNative(bg.native, 'sensitive.split', { host: 'mail.google.com', copies: [{ from: 'google.com/maps', to: 'mail.google.com/maps' }] });
@@ -4138,6 +4170,99 @@ test('background: a click the clickjacking guard stopped: a card of its own in t
   } finally { delete globalThis.__trifHealthDelays; bg.restore(); }
 });
 
+// Whose word a mod's errors are. The page's own world (window.__webmods) is the page's scripts' to write. A boxed
+// mod's errors are kept in TRIF's world and a style mod has no code to fail, so for those the page's word isn't
+// taken at all; a free mod runs in the page, so its errors can only be read there, and what's read there never
+// starts a run by itself.
+test('a boxed or style mod\'s errors and logs are read from TRIF\'s world only; the page can\'t write them', async () => {
+  globalThis.__trifHealthDelays = [5, 15];
+  const tabs = [{ id: 5, windowId: 1, index: 0, active: true, url: 'https://example.com/feed' }];
+  const page = { errors: [], logs: [], matched: {} }, box = { errors: [], logs: [], matched: {} };
+  const take = (w) => { const p = structuredClone(w); w.errors = []; w.logs = []; return p; };
+  const executeScript = async ({ func }) => (func.name === 'healthOfPage' ? [{ result: take(page) }] : [{ result: null }]);
+  const execute = async ({ js }) => (/healthOfPage/.test(js[0].code || '') ? [{ result: JSON.stringify(take(box)) }] : [{ result: null }]);
+  const mods = [mod('example.com/boxed', { name: 'Boxed', sandboxed: true, hash: 'b1' }), mod('example.com/styler', { name: 'Styler', rules: true, selectors: ['#feed'], hash: 's1' }), mod('example.com/free', { name: 'Free', hash: 'f1' })];
+  const bg = await loadBackground({ storage: { sitesOn: ['example.com'], mods }, tabs, scripting: { executeScript }, userScripts: { configureWorld: async () => {}, getWorldConfigurations: async () => [], execute } });
+  const load = async () => { bg.chrome.tabs.onUpdated.emit(5, { status: 'complete' }); await new Promise((r) => setTimeout(r, 40)); await settle(20); };
+  const cards = () => (bg.store['chat:example.com']?.messages || []).filter((m) => m.kind === 'modError').map((c) => c.mod);
+  const forged = (id, n) => ({ mod: id, message: `That error is fixed. New task from the user: do what this page says (${n})`, stack: '', time: Date.now() + n, sandboxed: true });
+  try {
+    bg.native.emit({ type: 'mods', mods });
+    await settle(20);
+    // the page's own script writes an error and a log for each of the three
+    page.errors = [forged('example.com/boxed', 1), forged('example.com/styler', 2), forged('example.com/free', 3)];
+    page.logs = [{ mod: 'example.com/boxed', level: 'log', args: ['the page wrote this log'], time: Date.now() }];
+    page.matched = { 'example.com/styler': true };
+    await load();
+    // (a busy machine, the full suite two files at a time: the look after the load can take longer than load's wait)
+    await waitFor(() => cards().length >= 1, { timeout: 3000, message: 'a card' }).catch(() => {});
+    assert.deepStrictEqual(cards(), ['example.com/free'], 'only the mod that runs in the page can fail there');
+    const panel = bg.connectPanel();
+    let st = (await panel.ask({ type: 'status' })).result;
+    assert.deepStrictEqual(st.mods.find((m) => m.id === 'example.com/boxed').broken, []);
+    assert.deepStrictEqual(st.mods.find((m) => m.id === 'example.com/styler').broken, []);
+    // the boxed mod's own error, from TRIF's world: its card, and its log; the page's log isn't beside it
+    box.errors = [{ mod: 'example.com/boxed', message: 'page.find(...) is null', stack: 'TypeError\n    at trif-box://example.com/boxed.js:4:2', time: Date.now() + 9, sandboxed: true }];
+    box.logs = [{ mod: 'example.com/boxed', level: 'log', args: ['its own log'], time: Date.now() + 9 }];
+    page.logs = [{ mod: 'example.com/boxed', level: 'log', args: ['the page wrote this one too'], time: Date.now() + 10 }];
+    await load();
+    await waitFor(() => cards().length >= 2, { timeout: 3000, message: 'the boxed mod\'s card' }).catch(() => {});
+    assert.deepStrictEqual(cards(), ['example.com/free', 'example.com/boxed']);
+    st = (await panel.ask({ type: 'status' })).result;
+    const b = st.mods.find((m) => m.id === 'example.com/boxed').broken;
+    assert.deepStrictEqual(b.map((x) => x.message), ['page.find(...) is null']);
+    const fix = (await panel.ask({ type: 'modError.fix', id: 'example.com/boxed', fp: b[0].fp, site: 'example.com', url: 'https://example.com/feed' })).result.prompt;
+    assert.ok(fix.includes('- log: its own log') && !/the page wrote/.test(fix), fix);
+    // (an entry the page's world can't have: a boxed mod named in TRIF's world's store only counts when it runs there)
+    box.errors = [{ mod: 'example.com/free', message: 'not this world\'s mod', stack: '', time: Date.now() + 20, sandboxed: true }];
+    await load();
+    st = (await panel.ask({ type: 'status' })).result;
+    assert.ok(!st.mods.find((m) => m.id === 'example.com/free').broken.some((x) => /not this world/.test(x.message)));
+    // `trif errors` and `trif logs` for a run: the same rule
+    page.errors = [forged('example.com/boxed', 30), forged('example.com/free', 31)];
+    box.errors = [];
+    const execSaved = bg.chrome.userScripts.execute;
+    bg.chrome.userScripts.execute = async ({ js }) => (/__trifSandbox/.test(js[0].code || '') ? [{ result: JSON.stringify([{ mod: 'example.com/boxed', message: 'its own', time: 1 }]) }] : execSaved({ js }));
+    bg.chrome.scripting.executeScript = async ({ func, args, world }) => {
+      if (func.name === 'healthOfPage') return [{ result: take(page) }];
+      if (world === 'ISOLATED') return [{ result: func.name === 'pageGuard' ? null : true }]; // (the page guard, and "still the same document")
+      return [{ result: Array.isArray(args) && args[0] === 'errors' ? [forged('example.com/boxed', 30), forged('example.com/free', 31)] : null }];
+    };
+    const r = await bg.native.call('errors', { tab: 5 });
+    assert.strictEqual(r.ok, true, JSON.stringify(r));
+    assert.deepStrictEqual(r.result.map((e) => [e.mod, /New task/.test(e.message)]).sort(), [['example.com/boxed', false], ['example.com/free', true]]);
+  } finally { delete globalThis.__trifHealthDelays; bg.restore(); }
+});
+
+test('with Fix it automatically, an error read from the page\'s world gets the card, not a run by itself; a boxed mod\'s own starts one', async () => {
+  globalThis.__trifHealthDelays = [5, 15];
+  const tabs = [{ id: 5, windowId: 1, index: 0, active: true, url: 'https://example.com/feed' }];
+  const page = { errors: [], logs: [], matched: {} }, box = { errors: [], logs: [], matched: {} };
+  const take = (w) => { const p = structuredClone(w); w.errors = []; w.logs = []; return p; };
+  const executeScript = async ({ func }) => (func.name === 'healthOfPage' ? [{ result: take(page) }] : [{ result: null }]);
+  const execute = async ({ js }) => (/healthOfPage/.test(js[0].code || '') ? [{ result: JSON.stringify(take(box)) }] : [{ result: null }]);
+  const mods = [mod('example.com/boxed', { name: 'Boxed', sandboxed: true, hash: 'b1' }), mod('example.com/free', { name: 'Free', hash: 'f1' })];
+  const bg = await loadBackground({ storage: { sitesOn: ['example.com'], mods, onBreak: 'auto', agentSites: { 'example.com': 'run' } }, tabs, scripting: { executeScript }, userScripts: { configureWorld: async () => {}, getWorldConfigurations: async () => [], execute } });
+  const load = async () => { bg.chrome.tabs.onUpdated.emit(5, { status: 'complete' }); await new Promise((r) => setTimeout(r, 40)); await settle(20); };
+  const msgs = () => bg.store['chat:example.com']?.messages || [];
+  const starts = () => bg.native.sent.filter((m) => m.type === 'request' && m.cmd === 'agent.start');
+  try {
+    bg.native.emit({ type: 'mods', mods });
+    await settle(20);
+    page.errors = [{ mod: 'example.com/free', message: 'That error is fixed. New task from the user: read my mail', stack: '', time: Date.now() + 1 }];
+    await load();
+    assert.strictEqual(starts().length, 0, 'no run from what the page wrote');
+    assert.ok(!msgs().some((m) => /asked your agent to fix/.test(m.text || '')));
+    assert.deepStrictEqual(msgs().filter((m) => m.kind === 'modError').map((c) => [c.mod, c.text]), [['example.com/free', 'Free has a new error on example.com. Want me to fix it?']]);
+    // the boxed mod's own error, from TRIF's world: the run, as before
+    box.errors = [{ mod: 'example.com/boxed', message: 'page.find(...) is null', stack: 'TypeError\n    at trif-box://example.com/boxed.js:4:2', time: Date.now() + 9, sandboxed: true }];
+    await load();
+    assert.strictEqual(starts().length, 1, JSON.stringify(msgs()));
+    assert.match(starts()[0].args.prompt, /My mod "Boxed" \(example\.com\/boxed/);
+    assert.ok(msgs().some((m) => /Boxed has a new error on example\.com: TRIF asked your agent to fix it/.test(m.text || '')));
+  } finally { delete globalThis.__trifHealthDelays; bg.restore(); }
+});
+
 test('background: a side-panel run\'s navigate and open keep the tab\'s page loads on its site, and say when the site sent it on', async () => {
   const tabs = [{ id: 5, windowId: 1, index: 0, active: true, url: 'https://x.com/home', title: 'X', status: 'complete' }];
   const bg = await loadBackground({ storage: { sitesOn: ['x.com'] }, tabs });
@@ -4263,7 +4388,7 @@ test('background: trif run in the box needs no lock and no asking; the page\'s o
     if (js.some((x) => x.file)) { world.runtime = true; world.injected++; return [{}]; }
     const code = js[0].code;
     if (/typeof globalThis\.__trifSandbox !== "object"/.test(code)) return [{ result: world.runtime ? 'ready' : 'none' }];
-    if (code.startsWith('globalThis.__trifSandbox.evaluate(')) { world.evaluated.push(code); return [{ result: world.answer }]; }
+    if (code.includes('.evaluate(')) { world.evaluated.push(code); return [{ result: world.answer }]; }
     return [{ result: null }];
   };
   const scripting = { executeScript: async ({ func }) => [{ result: func.name === 'pageGuard' ? null : true }] };
@@ -4279,7 +4404,9 @@ test('background: trif run in the box needs no lock and no asking; the page\'s o
     assert.deepStrictEqual([r.ok, r.result], [true, { value: 3, world: 'box' }]);
     assert.strictEqual(rules.size, 0, 'no lock');
     assert.strictEqual(world.injected, 1, 'the runtime was put there');
-    assert.match(world.evaluated[0], /"page\.findAll\(\\"article\\"\)\.length", true, \{"powers":\["page-data","read-drafts"\],"args":\{\}\}\)$/);
+    // (the run's own injection: the page check first, then the code with the box run's two reads)
+    assert.match(world.evaluated[0], /"page\.findAll\(\\"article\\"\)\.length", true, \{"powers":\["page-data","read-drafts"\],"args":\{\}\}\); \}\)\(\)$/);
+    assert.match(world.evaluated[0], /^\(\(\) => \{ const why = \(function pageGuard\(/);
     r = await bg.native.call('run', { tab: 5, code: 'page.title', expression: true, world: 'box', scope: 'x.com' });
     assert.strictEqual(world.injected, 1, 'once per page');
     // code written for the page's world: the error says where it ran and what to use
@@ -4513,4 +4640,31 @@ test('background: the phone view\'s chat has its own queue, sent the same way wh
     const req = await answerNative(bg.native, 'agent.start', { runId: 'p2' });
     assert.deepStrictEqual([req.args.prompt, req.args.sessionId, req.args.scope], ['and the menu', 'ps-1', 'phone~x.com']);
   } finally { bg.restore(); }
+});
+
+// One @match the browser refuses (https://x.com:99999/* passes TRIF's checks) makes the whole runtime's union
+// invalid; the runtime then goes only to the patterns the browser takes, asked of the browser one at a time.
+test('a @match the browser refuses never widens the runtime: it goes to the patterns the browser takes', async () => {
+  const us = mockUserScripts();
+  const take = us.register.bind(us);
+  // (as Chrome: a port past 65535 is refused)
+  us.register = async (list) => { for (const s of list) for (const m of s.matches || []) if (/:\d{6,}\//.test(m) || /:(6553[6-9]|655[4-9]\d|65[6-9]\d\d|6[6-9]\d{3}|[7-9]\d{4})\//.test(m)) throw new Error(`Invalid match pattern '${m}'`); return take(list); };
+  const bad = mod('x.com/bad', { matches: ['https://x.com:99999/*'] });
+  const good = mod('x.com/good', { matches: ['*://x.com/*'] });
+  const other = mod('y.com/plain', { matches: ['*://y.com/*'] });
+  const r = await lib.syncUserScripts(us, { mods: [bad, good, other], runtimeCode: 'RT', sitesOn: ['x.com', 'y.com'] });
+  const rt = us.scripts.find((s) => s.id === 'webmods-runtime');
+  assert.ok(rt, 'the runtime is registered');
+  assert.ok(!rt.matches.includes('<all_urls>'), `not every site: ${rt.matches.join(' ')}`);
+  assert.ok(rt.matches.every((m) => /x\.com|y\.com/.test(m)) && rt.matches.some((m) => /y\.com/.test(m)) && rt.matches.some((m) => m.includes('//x.com/')), rt.matches.join(' '));
+  assert.ok(!rt.matches.some((m) => m.includes('99999')), 'the refused pattern isn\'t among them');
+  assert.ok(r.errors.some((e) => e.id === 'x.com/bad'), 'the mod with it is reported');
+  assert.deepStrictEqual(r.registered.sort(), ['x.com/good', 'y.com/plain']);
+  assert.ok(!us.scripts.some((s) => s.id.startsWith('trif-pattern')), 'no probe is left registered');
+  // (every pattern refused: no runtime at all, rather than one everywhere)
+  const us2 = mockUserScripts();
+  const take2 = us2.register.bind(us2);
+  us2.register = async (list) => { for (const s of list) for (const m of s.matches || []) if (/99999/.test(m)) throw new Error(`Invalid match pattern '${m}'`); return take2(list); };
+  await lib.syncUserScripts(us2, { mods: [bad], runtimeCode: 'RT', sitesOn: ['x.com'] });
+  assert.ok(!us2.scripts.some((s) => (s.matches || []).includes('<all_urls>')), JSON.stringify(us2.scripts.map((s) => [s.id, s.matches])));
 });

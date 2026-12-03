@@ -319,7 +319,7 @@ test('a run on Windows (stand-ins for the launcher and the agent): fenced before
   windowsShims(home);
   const log = path.join(home, 'fence.log');
   const saved = { ...process.env };
-  Object.assign(process.env, { TRIF_FENCE_BIN: FAKE_FENCE, TRIF_FAKE_FENCE_LOG: log, TRIF_BOX_ROOT: path.join(home, 'boxes'), TRIF_KEYCHAIN_BIN: path.join(home, 'no-keychain', 'security'), TRIF_CLAUDE_MANAGED_DIR: path.join(home, 'no-managed') });
+  Object.assign(process.env, { TRIF_FENCE_BIN: FAKE_FENCE, TRIF_FAKE_FENCE_LOG: log, TRIF_BOX_ROOT: path.join(home, 'boxes'), TRIF_KEYCHAIN_BIN: path.join(home, 'no-keychain', 'security'), TRIF_CLAUDE_MANAGED_DIR: path.join(home, 'no-managed'), TRIF_CODEX_MANAGED_DIR: path.join(home, 'no-managed') });
   try {
     const events = [];
     const runs = new Runs({ getWorkspace: () => P.workspace(home), platform: 'win32', onEvent: (id, e) => events.push(e) });
@@ -367,7 +367,7 @@ test('a run on Windows without a fence doesn\'t start: no launcher, no agent', a
   // (a launcher that says no to `prepare`)
   const refusing = path.join(home, 'refusing-fence.js');
   fs.writeFileSync(refusing, 'process.stderr.write("trif-fence: no containers today\\n"); process.exit(125);');
-  Object.assign(process.env, { TRIF_FENCE_BIN: refusing, TRIF_BOX_ROOT: path.join(home, 'boxes'), TRIF_KEYCHAIN_BIN: path.join(home, 'no-keychain', 'security'), TRIF_CLAUDE_MANAGED_DIR: path.join(home, 'no-managed') });
+  Object.assign(process.env, { TRIF_FENCE_BIN: refusing, TRIF_BOX_ROOT: path.join(home, 'boxes'), TRIF_KEYCHAIN_BIN: path.join(home, 'no-keychain', 'security'), TRIF_CLAUDE_MANAGED_DIR: path.join(home, 'no-managed'), TRIF_CODEX_MANAGED_DIR: path.join(home, 'no-managed') });
   try {
     const events = [];
     const runs = new Runs({ getWorkspace: () => P.workspace(home), platform: 'win32', onEvent: (id, e) => events.push(e) });

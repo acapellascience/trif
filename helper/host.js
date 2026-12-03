@@ -19,7 +19,7 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const { envVar } = require('./lib/env');
-const { workspace, VERSION, examplesDir, HELPER_DIR } = require('./lib/paths');
+const { workspace, VERSION, examplesDir, HELPER_DIR, callerExtensionId, extensionKind, extensionIds } = require('./lib/paths');
 const pipes = require('./lib/win/pipes');
 const { createLogger } = require('./lib/log');
 const { encode, Decoder, MAX_TO_EXTENSION } = require('./lib/framing');
@@ -71,6 +71,11 @@ try {
   const r = require('./lib/phonemods').movePhoneMods(ws.modsDir, ws.private);
   for (const m of r.moved) logger.info(`moved the phone mod ${m.from} to ${m.to}: the phone view has a folder of its own now`);
 } catch (e) { logger.warn(`phone mods: ${e.message}`); }
+// Which extension started this helper: Chrome passes its origin as the first argument
+// (chrome-extension://<id>/; Firefox passes the manifest's path, the Safari bridge nothing). 'unpacked'
+// (the dev ID), 'store' (the Web Store's) or 'other' (config.json extensionIds); null when not Chrome's.
+const CALLER_ID = callerExtensionId(process.argv[2]);
+const CALLER_KIND = extensionKind(CALLER_ID);
 
 // Protect the native messaging channel: anything that tries to print goes to the log instead.
 console.log = (...a) => logger.info(...a);
@@ -101,6 +106,7 @@ const state = {
   held: {}, // mod id -> held entry (see lib/held.js)
   review: {}, // mod id -> {facts, needs, claim}: what a mod the user has can do that they haven't seen (lib/held.js)
   updates: {}, // mod id -> new shipped version waiting (see lib/preinstalled.js pendingUpdates)
+  twins: null, // another TRIF in the same browser profile, as the extension found it ('twins' message)
   lastSignature: null,
   lastFingerprint: null,
   twinStamp: undefined, // (the phone twins' files as syncMods last saw them: a change nudges a connected phone to sync)
@@ -231,6 +237,8 @@ function onExtensionMessage(msg) {
         installId: typeof msg.installId === 'string' && msg.installId ? msg.installId : null,
         // What this extension can do beyond 0.2.4's protocol ('modsParts': mods sets in parts).
         features: Array.isArray(msg.features) ? msg.features.filter((f) => typeof f === 'string') : [],
+        // (which TRIF it is: from Chrome's own argument, not from anything the extension says)
+        id: CALLER_ID, kind: CALLER_KIND,
       };
       state.helloAt = Date.now();
       // (Every mod whole after a hello: it may come from an extension that just started, with other mods.)
@@ -238,10 +246,23 @@ function onExtensionMessage(msg) {
       nameBrowser();
       logger.info(`hello from extension ${msg.version} on ${state.hello.browser} ${state.hello.browserVersion || msg.chrome}; userScripts=${!!msg.userScripts}`);
       syncMods('hello', true);
+      sendIdentity();
       sendUpdate();
       // (mod files the user downloads: only when they switched it on, lib/downloads.js)
       if (ws.config?.watchDownloads === true) downloadsWatcher().start().catch((e) => logger.warn(`downloads: ${e.message}`));
       else sendDownloads();
+      break;
+    case 'twins':
+      // Another TRIF in the same browser profile (the extension asked the other IDs: background.js
+      // findTwins): the unpacked one stands down while the store's runs. Shown by trif doctor.
+      state.twins = {
+        others: (Array.isArray(msg.others) ? msg.others : []).filter((o) => o && extensionKind(o.id)).slice(0, 4)
+          .map((o) => ({ id: o.id, kind: extensionKind(o.id), version: typeof o.version === 'string' ? o.version.slice(0, 20) : null })),
+        standingDown: !!msg.standingDown,
+        at: Date.now(),
+      };
+      if (!state.twins.others.length) state.twins = null;
+      logger.info(state.twins ? `another TRIF in this browser profile: ${state.twins.others.map((o) => `${o.kind} ${o.id} ${o.version || ''}`).join(', ')}${msg.standingDown ? '; this one stands down' : ''}` : 'no other TRIF in this browser profile now');
       break;
     case 'requestWaiting':
       onRequestWaiting(msg);
@@ -263,6 +284,17 @@ function onExtensionMessage(msg) {
         syncMods('resend', true);
       }
       break;
+    case 'siteSettings': {
+      // ("Agent on this site" or the sensitive list changed in the panel: a paired phone's next run goes by it)
+      try {
+        const who = `${state.hello ? browserKey(state.hello) : 'browser'}:${state.hello?.installId || process.pid}`;
+        if (require('./lib/sitecombos').saveSiteSettings(ws.home, who, {
+          visibility: msg.visibility && typeof msg.visibility === 'object' ? msg.visibility : undefined,
+          agentSites: msg.agentSites && typeof msg.agentSites === 'object' ? msg.agentSites : undefined,
+        })) logger.info('the browser\'s site settings changed');
+      } catch (e) { logger.warn(`site settings: ${e.message}`); }
+      break;
+    }
     case 'modsApplied':
       state.modsApplied = {
         registered: Array.isArray(msg.registered) ? msg.registered : [],
@@ -280,7 +312,8 @@ function onExtensionMessage(msg) {
         const who = `${state.hello ? browserKey(state.hello) : 'browser'}:${state.hello?.installId || process.pid}`;
         // (and the sensitive sites of their own it knows of: mail.google.com's mods are its own site's, not google.com's)
         const sw = require('./lib/sitecombos').saveSwitches(ws.home, who, boxed, off, Array.isArray(msg.splits) ? msg.splits : null,
-          msg.visibility && typeof msg.visibility === 'object' ? msg.visibility : undefined); // (visibility.js: for runs that come without it)
+          msg.visibility && typeof msg.visibility === 'object' ? msg.visibility : undefined, // (visibility.js: for runs that come without it)
+          msg.agentSites && typeof msg.agentSites === 'object' ? msg.agentSites : undefined); // ("Agent on this site": for a paired phone's runs)
         if (sw.changed) { logger.info(`boxed mods off in ${state.hello?.browser || 'this browser'}: ${off.join(', ') || 'none'}${sw.switchedOn.length ? `; switched on: ${sw.switchedOn.join(', ')}` : ''}`); scheduleSync('switches'); }
       } catch (e) { logger.warn(`switches: ${e.message}`); }
       // (the phone twins' switches, for the phone sync (docs/PHONE-SYNC.md section 4b): an extension that doesn't say
@@ -1259,20 +1292,39 @@ function updateInfo(summary = update.summary(workspace(ws.home))) {
   const info = { ...summary, installing: state.installing };
   // (and what went wrong with the mods feed's last check, if anything: Settings shows it under this)
   try { info.modsFeed = modsFeed.status(workspace(ws.home)); } catch (e) { logger.warn(`mods feed: ${e.message}`); }
-  // The Firefox add-on updates on Firefox's schedule, so after an update it can lag behind the helper.
-  // Its panel (old or new) shows an available update with `why`, so that's how it's told.
+  // Where the extension's own updates come from: with the helper ('helper': the unpacked one in
+  // <home>/app, or a checkout's), or on the browser's schedule ('store': Chrome Web Store; 'browser':
+  // Firefox's add-on feed). Panels from before 0.4.0 ignore it; the panel words Update and its after-note
+  // by it (sidepanel.js renderUpdate), so a store user isn't told the extension updated.
+  info.extensionUpdates = CALLER_KIND === 'store' ? 'store' : state.hello && browserFamily(state.hello) === 'firefox' ? 'browser' : 'helper';
+  // The Firefox add-on and the Web Store extension update on their own schedule (the store's after Google's
+  // review), so after an update they can lag behind the helper. The panel (old or new) shows an available
+  // update with `why`, so that's how it's told.
   const behind = extensionBehind();
   if (behind && !info.available && !info.installing) Object.assign(info, { available: true, latest: VERSION, canInstall: false, why: behind, extensionBehind: true });
   return info;
 }
 
-/** Why the extension is behind the helper (a message for its panel), or null. Firefox only. */
+/** Why the extension is behind the helper (a message for its panel), or null. Firefox and the Web Store's. */
 function extensionBehind() {
   const h = state.hello;
-  if (!h || browserFamily(h) !== 'firefox' || !h.version) return null;
+  if (!h || !h.version || (browserFamily(h) !== 'firefox' && CALLER_KIND !== 'store')) return null;
   let older = false;
   try { older = update.compareVersions(String(h.version), VERSION) < 0; } catch { return null; }
-  return older ? `The ${h.browser} add-on is still ${h.version} (the helper is ${VERSION}): open about:addons, click the gear, then Check for Updates.` : null;
+  if (!older) return null;
+  return browserFamily(h) === 'firefox'
+    ? `The ${h.browser} add-on is still ${h.version} (the helper is ${VERSION}): open about:addons, click the gear, then Check for Updates.`
+    : `The extension is still ${h.version} (the helper is ${VERSION}). Chrome updates it from the Chrome Web Store by itself, usually within a day or two of a release.`;
+}
+
+/**
+ * Tells the extension which TRIF it is and the other TRIF IDs (dev, Web Store, config.json's), so it can
+ * look for another one in the same profile (background.js findTwins). Older extensions ignore it.
+ */
+function sendIdentity() {
+  if (!state.stdoutOpen || !CALLER_ID) return;
+  const others = extensionIds(workspace(ws.home).config).ids.filter((id) => id !== CALLER_ID).map((id) => ({ id, kind: extensionKind(id) }));
+  try { sendToExtension({ type: 'identity', id: CALLER_ID, kind: CALLER_KIND, others }); } catch (e) { logger.warn(`could not send identity: ${e.message}`); }
 }
 
 // Mod files the user downloads (lib/downloads.js): the panel's Settings switch, and its "Add this mod?" card. The
@@ -1719,6 +1771,7 @@ function allHelperInfo() {
     startedAt: state.startedAt,
     connected: state.stdoutOpen,
     extension: state.hello ? { ...state.hello, at: state.helloAt } : null,
+    twins: state.twins,
     mods: state.mods.map((m) => m.id),
     modErrors: state.modErrors,
     modWarnings: state.modWarnings,
@@ -1784,6 +1837,9 @@ function onClientLine(sock, line) {
     args.scope = run.scope;
     args.scopeSplits = run.splits || []; // (the sites of their own the run's extension knew of: scope.js scopeOf)
     args.agentRun = run.id; // ("Agent on this site": Just this once is for this run)
+    // (the extension's own mark for a phone view's run: it sets it from the scope above, and trusts it when
+    // it says whose mods a run may switch. Never the run's word.)
+    delete args.phoneRun;
   }
   // `trif phone …`: a phone run's way to the page on its phone, answered by the phone link (phonelink/remote.js
   // Remote.tool, when this helper owns the link: `link.tool`), never by the extension. Refused for anyone else.
@@ -1875,7 +1931,8 @@ function onExtensionResponse(msg) {
     // A command an older extension doesn't know yet (sweep, say): say how to get the newer one.
     if (/^unknown command\b/i.test(error) && state.hello?.version && state.hello.version !== VERSION) {
       error = `the ${state.hello.browser || 'browser'} extension is version ${state.hello.version} and doesn't know \`${p.cmd}\` yet (the helper is ${VERSION})` +
-        (browserFamily(state.hello) === 'firefox' ? ': update the add-on (about:addons, the gear, Check for Updates)' : browserFamily(state.hello) === 'safari' ? ': build and open TRIF.app from this version' : ': reload TRIF on chrome://extensions');
+        (browserFamily(state.hello) === 'firefox' ? ': update the add-on (about:addons, the gear, Check for Updates)' : browserFamily(state.hello) === 'safari' ? ': build and open TRIF.app from this version'
+          : CALLER_KIND === 'store' ? ': Chrome updates it from the Chrome Web Store by itself, usually within a day or two of a release' : ': reload TRIF on chrome://extensions');
     }
     reply(p.sock, { id: p.clientId, ok: false, error });
   }

@@ -1,5 +1,7 @@
 # Dictation in the panel's message box: the new strings (branch dictation)
 
+**Approved 11-23 (functional copy, Tim delegated)**: every string below.
+
 **Drafts for Tim (2026-11-20).** Tim's ask: a microphone button in the side panel's message box, Chrome, Edge and
 Safari first; Firefox later. All the words are in `extension/dictation.js` (`DICTATION_WORDS`, `MIC_PAGE_WORDS`:
 one table each, so a change is one line). `{browser}` is the browser's name, `{key}` the shortcut.

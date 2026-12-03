@@ -13,8 +13,34 @@ export function escapeHtml(s) {
 const PH_OPEN = '\u0001';
 const PH_CLOSE = '\u0002';
 
-function link(href, html) {
-  return `<a href="${href}" target="_blank" rel="noopener noreferrer">${html}</a>`;
+// `title`: the address, for a link whose words aren't it (the browser shows it on hover).
+function link(href, html, title = '') {
+  return `<a href="${href}" target="_blank" rel="noopener noreferrer"${title ? ` title="${title}"` : ''}>${html}</a>`;
+}
+
+// The host a link's words name when they read as an address or a host themselves ("https://x.com/a", "x.com",
+// "x.com/a"), as written (an address with a name before an @, or letters that only look like another host's,
+// is no host a link opens: it never equals one); else null.
+function hostNamed(words) {
+  const t = words.trim();
+  // (only words that are plainly an address: with http(s):// or www. before them. A bare "x.com" reads the same
+  // as a file's name, README.md, Node.js, and an agent writes those all the time: the title still says where
+  // such a link goes.)
+  const m = /^https?:\/\/([^\s/?#]*)/i.exec(t) || /^(www\.(?:[\p{L}\p{N}-]+\.)+\p{L}{2,})(?::\d+)?(?:[/?#]\S*)?$/iu.exec(t);
+  return m ? m[1].toLowerCase().replace(/:\d+$/, '').replace(/^www\./, '') : null;
+}
+
+/**
+ * A link's words, honest about where it goes: words that are themselves an address or a host, but not the
+ * host the link opens, are followed by that host in brackets ("github.com (evil.example)"). `html`: the words,
+ * formatted; `href`: the address, escaped.
+ */
+function honestWords(html, href) {
+  const named = hostNamed(html.replace(/<[^>]*>/g, ''));
+  if (named === null) return html;
+  let host = '';
+  try { host = new URL(href.replace(/&amp;/g, '&')).hostname.toLowerCase(); } catch { /* not an address a browser opens */ }
+  return !host || named === host.replace(/^www\./, '') ? html : `${html} (${escapeHtml(host)})`;
 }
 
 function emphasis(s) {
@@ -28,10 +54,12 @@ function emphasis(s) {
 function inline(esc) {
   const saved = [];
   const keep = (html) => `${PH_OPEN}${saved.push(html) - 1}${PH_CLOSE}`;
+  // (what was kept, back in: a link's words may hold code, kept before the link was)
+  const restore = (x) => x.replace(/\u0001(\d+)\u0002/g, (_, i) => saved[Number(i)]);
   let s = esc.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${c}</code>`));
   // [text](url): the URL is already escaped (no quotes or angle brackets can survive), and only
-  // http(s)/mailto schemes are linked.
-  s = s.replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s()]+)\)/gi, (_, text, href) => keep(link(href, emphasis(text))));
+  // http(s)/mailto schemes are linked. Its title is its address, and words that name another host say so.
+  s = s.replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s()]+)\)/gi, (_, text, href) => keep(link(href, honestWords(restore(emphasis(text)), href), href)));
   // Bare URLs end at whitespace or an escaped quote/angle bracket.
   s = s.replace(/\bhttps?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s\u0001\u0002])+/gi, (url) => {
     const trail = /[.,;:!?)\]]+$/.exec(url)?.[0] ?? '';
@@ -39,7 +67,7 @@ function inline(esc) {
     return keep(link(href, href)) + trail;
   });
   s = emphasis(s);
-  return s.replace(/\u0001(\d+)\u0002/g, (_, i) => saved[Number(i)]);
+  return restore(s);
 }
 
 const LIST_ITEM = /^\s{0,6}([-*+]|\d{1,9}[.)])\s+(.*)$/;
@@ -123,7 +151,7 @@ export function renderMarkdown(text) {
 /** The tags and attributes renderMarkdown can produce (used as a Sanitizer allowlist in the panel). */
 export const MARKDOWN_ELEMENTS = ['p', 'br', 'ul', 'ol', 'li', 'h4', 'hr', 'blockquote', 'pre', 'code', 'strong', 'em', 'a',
   'table', 'thead', 'tbody', 'tr', 'th', 'td'];
-export const MARKDOWN_ATTRIBUTES = ['href', 'target', 'rel', 'start'];
+export const MARKDOWN_ATTRIBUTES = ['href', 'target', 'rel', 'title', 'start'];
 
 /**
  * Markdown with its file's line wrapping taken out (a release's notes, wrapped in CHANGELOG.md): a line that

@@ -1,4 +1,4 @@
-// Side panel settings for "Open model (via Codex)" (experimental; helper/lib/agents/codex-oss.js): where
+// Side panel settings for "Open model (via Codex)" (helper/lib/agents/codex-oss.js): where
 // the model comes from (Ollama, LM Studio, OpenRouter, a custom URL), the server address for a custom one,
 // and, for hosted providers, the API key. Settings are stored by the helper in ~/.trif/config.json
 // `openModel` (agent.openModel / agent.openModel.set), global (every site's chat, and the terminal's
@@ -211,8 +211,9 @@ function paint() {
   paintKey();
   const problem = data.effective?.error || '';
   const note = problem || (local ? 'Runs on this computer: nothing leaves it. Small models are weaker at this than Claude Code or Codex.'
-    : om.provider === 'custom' && !data.effective?.keyAccount ? 'Set the server address first; then you can save an API key for it (if it needs one).' : '');
-  ui.note.textContent = `Experimental.${note ? ` ${note}` : ''}`;
+    : om.provider === 'custom' && !data.effective?.keyAccount ? 'Set the server address first; then you can save an API key for it (if it needs one).'
+    : 'How well it works depends on the model you pick.');
+  ui.note.textContent = note;
   ui.note.classList.toggle('error', !!problem);
   ui.note.hidden = false;
 }

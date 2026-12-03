@@ -9,8 +9,8 @@
 # <home>/runtime, and writes the browser connections and the trif command).
 #
 # The template is scripts/install.sh in TRIF's repo; scripts/release.js fills in the placeholders for
-# each release (installScript) and attaches the result to it. Needs only sh, curl, tar, uname and
-# shasum or sha256sum. Everything runs from main, at the end, so a `curl | sh` that's cut off runs nothing.
+# each release (installScript) and writes the result into site/src/install.js, which timsrobot.com/install.sh
+# serves (never a file on a release). Needs only sh, curl, tar, uname and shasum or sha256sum. Everything runs from main, at the end, so a `curl | sh` that's cut off runs nothing.
 
 set -eu
 

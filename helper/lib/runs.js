@@ -10,7 +10,7 @@ const { envVar } = require('./env');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const agents = require('./agents');
-const { scopeFor, scopeOf, runScope, cleanSplits, isPhoneSite } = require('./scope');
+const { scopeFor, scopeOf, runScope, cleanSplits, isPhoneSite, phoneBase } = require('./scope');
 const { readInstructions, instructionsContext } = require('./instructions');
 const { markRunActive, markRunEnded } = require('./origins');
 const { listModFiles, ALL_SITES: ALL_SITES_DIR } = require('./mods');
@@ -373,13 +373,18 @@ function skillSecrets(skills, deniedTarget = () => false) {
 // Folders of the home folder that macOS asks the user about before a program may list them (privacy
 // protections): never looked into here.
 const PROTECTED = new Set(['desktop', 'documents', 'downloads', 'library', 'movies', 'music', 'pictures', 'public']);
+// ~/Library itself may be listed: macOS guards folders inside it (Mail, Messages, Safari), not its own listing,
+// and the walk only ever goes into what leads to something the run reads. So when node (pnpm, fnm) or a checkout
+// is under it, it's walked like any folder on the way, and the rest of it denied.
+const NEVER_LISTED = new Set([...PROTECTED].filter((n) => n !== 'library'));
 
 /**
  * What in the home folder to deny so that only `readable` (and the way to it) can be read: each item in
  * the home folder, except those `readable` paths are in or lead through; inside folders that lead through
  * (~/.claude for ~/.claude/skills, ~/src for a TRIF checkout's ~/src/trif/helper), every other item, and so
- * on down. (Not inside ~/Documents and the other PROTECTED folders: listing them can make macOS ask the
- * user.) By where each item leads, too. Compared as the volume does (case, on macOS).
+ * on down. (Not inside ~/Documents and the other NEVER_LISTED folders: listing them can make macOS ask the
+ * user; one of those that leads to something readable is left as it is, neither walked nor denied.) By where
+ * each item leads, too. Compared as the volume does (case, on macOS).
  */
 function deniedInHome(home, readable) {
   const real = realOrResolved;
@@ -398,7 +403,7 @@ function deniedInHome(home, readable) {
       const p = path.join(dir, n);
       const rp = real(p);
       if (covered(p) || covered(rp)) continue;
-      if (onTheWay(p) || onTheWay(rp)) { if (!(depth === 0 && PROTECTED.has(n.toLowerCase()))) walk(p, depth + 1); continue; }
+      if (onTheWay(p) || onTheWay(rp)) { if (!(depth === 0 && NEVER_LISTED.has(n.toLowerCase()))) walk(p, depth + 1); continue; }
       out.push(p);
     }
   };
@@ -515,7 +520,11 @@ function runLimits(ws, { scope, splits = [], box, screenshotsReal, modsReal, sta
   const deniedTarget = (t) => under(t, [privateDir]) || (within(t, home, { ci }) && (!under(t, readable) || under(t, inHome)));
   const { secrets, links } = skillSecrets(skills, deniedTarget);
   const skillDenied = secrets.map((x) => x.path);
-  const denied = [...inHome, ...(win ? [] : deniedOutsideHome(home, readable)), privateDir, ...skillDenied];
+  // The folder of every run's box, by name too (boxRoot: other runs' mailboxes and working copies, and the
+  // key proxy's token in <id>.agent): with node or TRIF's code under ~/Library, that folder leads to something
+  // the run reads and isn't denied whole (deniedInHome), and Codex reads what isn't denied. This run's own box
+  // and copy are allowed inside it, as they are inside the home folder: the more specific path wins.
+  const denied = [...inHome, ...(win ? [] : deniedOutsideHome(home, readable)), privateDir, real(boxRoot()), ...skillDenied];
   // The same read-only folders relative to the workspace, as modSnapshot names files: a change under them
   // can't be the run's doing (held.js). Only once the agent's adapter has protected each one: its
   // command() returns `locked`, the ones it did (runs.js uses that, not this).
@@ -546,12 +555,13 @@ function runLimits(ws, { scope, splits = [], box, screenshotsReal, modsReal, sta
 }
 
 // The workspace's state files that name mods of every site (held.js, sitecombos.js, origins.js, share.js).
-const NAMING_STATE = ['held.json', 'allowed.json', 'seen.json', 'switches.json', 'switched-on.json', 'origins.json', 'imported.json', 'active-runs'];
+// (edits.json, synced.json, synced-allowed.json: held.js's marks, by mod id, with a phone's name)
+const NAMING_STATE = ['held.json', 'allowed.json', 'seen.json', 'switches.json', 'switched-on.json', 'origins.json', 'imported.json', 'active-runs', 'edits.json', 'synced.json', 'synced-allowed.json'];
 
 /**
  * What a run with a copy (stage) mustn't read in the workspace: the mods folder, when the
  * run hides another site's mods (stage.hiddenNames: such folders were there when it started), and the
- * history/ and trash/ folders of the sites it hides (stage.hidden), and then TRIF's state files that name
+ * history/, trash/ and .ran/ folders of the sites it hides (stage.hidden), and then TRIF's state files that name
  * every site's mods (NAMING_STATE). (None of it for a run that hides nothing: runs have read the workspace
  * whole, and nothing in it is kept from them.)
  */
@@ -559,7 +569,8 @@ function hiddenPaths(ws, modsReal, stage) {
   if (!stage || typeof stage.hidden !== 'function') return [];
   const out = [];
   if (stage.hiddenNames && stage.hiddenNames.size) out.push(modsReal, ...[...stage.hiddenNames].map((n) => path.join(modsReal, n)));
-  for (const dir of [path.join(ws.home, 'history'), path.join(ws.home, 'trash')]) {
+  // (.ran/<site>/: the whole text of each of the site's mods as TRIF last let it run, held.js saveRan)
+  for (const dir of [path.join(ws.home, 'history'), path.join(ws.home, 'trash'), path.join(ws.home, '.ran')]) {
     let names = [];
     try { names = fs.readdirSync(dir); } catch { continue; }
     for (const n of names) if (stage.hidden(n)) out.push(path.join(dir, n));
@@ -657,6 +668,11 @@ class Runs {
     if (!prompt.trim()) throw new Error('missing prompt');
     const site = normalizeSite(args.site, args.url);
     if (!site) throw new Error('missing site (pass the page URL)');
+    // (a sensitive host under a registrable domain is its own site: the extension says so, scope.js runScope)
+    const scope = runScope(site, args.scope);
+    // (a site that comes to no scope, ".": an empty scope is how trash.js and the extension know the user's
+    // own terminal, which may touch every site)
+    if (!phoneBase(scope)) throw new Error(`${JSON.stringify(site.slice(0, 80))} isn't a site (pass the page URL)`);
     if (this.bySite.has(site)) throw new Error(`already working on ${site}`);
     const ws = withPrivatePaths(this.getWorkspace());
     // Runs may read the whole workspace, so nothing private may be in it: an older helper still running
@@ -677,8 +693,7 @@ class Runs {
     const run = {
       id: newRunId(),
       site,
-      // (a sensitive host under a registrable domain is its own site: the extension says so, scope.js runScope)
-      scope: runScope(site, args.scope),
+      scope,
       splits: cleanSplits(args.splits),
       // (which other sites' mods it may read: the user's choices and the sensitive list, visibility.js)
       // (one that comes without it, from the user's terminal or a phone: as the browsers last said, sitecombos.js)
@@ -892,23 +907,7 @@ class Runs {
       this._emit(run, { kind: 'error', message: found.path && found.note ? found.note : adapter.missing });
       return this._finish(run, { code: null, signal: null });
     }
-    // An organization's settings that replace TRIF's limits, known before the agent starts (claude.js
-    // preflight: Claude Code's managed settings): stopped here, or with the user's consent, gone on.
-    if (adapter.preflight) {
-      let pre = null;
-      try { pre = adapter.preflight({}); } catch (e) { this.logger.warn(`agent run ${run.id}: couldn't check ${adapter.name}'s managed settings: ${e.message}`); }
-      for (const err of (pre && pre.errors) || []) this.logger.warn(`agent run ${run.id}: ${err}`);
-      if (pre && pre.breaks.length) {
-        const message = adapter.brokenMessage(pre);
-        this.logger.warn(`agent run ${run.id}: ${adapter.name}'s managed settings (${pre.sources.join(', ')}) ${pre.breaks.join('; ')}: stopped`);
-        this._emit(run, { kind: 'error', message });
-        run.agentDone = { ok: false, result: message };
-        return this._finish(run, { code: null, signal: null });
-      }
-      if (pre && pre.loosens.length && !this._withoutSandbox(run, { why: pre.loosens, message: adapter.withoutSandboxMessage(pre), from: pre.sources.join(', ') })) {
-        return this._finish(run, { code: null, signal: null });
-      }
-    }
+    if (!this._preflight(run)) return this._finish(run, { code: null, signal: null });
     // Adapters with something to settle first (codex-oss: the provider, its key, a local server; claude
     // and codex: a saved API key's proxy, agentkeys.js).
     if (adapter.prepare) {
@@ -1079,7 +1078,9 @@ class Runs {
           // was opened being the file that was looked at)
           const seen = fs.lstatSync(file);
           if (!seen.isFile()) throw new Error('not a request');
-          const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+          // (O_NONBLOCK: a FIFO named like a request opens at once, and isn't a file; without it the open would
+          // wait for a writer, with the helper's one thread)
+          const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
           try {
             const st = fs.fstatSync(fd);
             if (!st.isFile() || st.size > MAX_BOX_REQUEST || st.ino !== seen.ino || st.dev !== seen.dev) throw new Error('not a request');
@@ -1129,13 +1130,48 @@ class Runs {
   }
 
   /**
+   * An organization's settings that replace TRIF's limits, known before the agent starts (the adapter's
+   * preflight: claude.js, Claude Code's managed settings; codex.js and codex-oss.js, Codex's on this computer).
+   * True: the run goes on (none, or the user's consent). False: it was stopped here, with why (a `breaks`, a
+   * loosening one without consent, or a preflight that threw or gave no usable answer: TRIF can't tell what
+   * the agent would run under, so it fails closed).
+   */
+  _preflight(run) {
+    const { adapter } = run;
+    if (!adapter.preflight) return true;
+    const stop = (message) => {
+      this._emit(run, { kind: 'error', message });
+      run.agentDone = { ok: false, result: message };
+      return false;
+    };
+    const settingsName = adapter.settingsName || adapter.name;
+    const unchecked = (why) => {
+      this.logger.warn(`agent run ${run.id}: couldn't check ${adapter.name}'s managed settings: ${why}: stopped`);
+      return stop(`TRIF couldn't check your organization's ${settingsName} settings (${why}), so it stopped the run before ${adapter.name} started. ` +
+        `Try another agent, or work with ${adapter.name} in a terminal in ~/.trif.`);
+    };
+    let pre;
+    try { pre = adapter.preflight({}); } catch (e) { return unchecked(String((e && e.message) || e).replace(/\s+/g, ' ').trim().slice(0, 300) || 'no answer'); }
+    const lists = (x) => Array.isArray(x) && x.every((s) => typeof s === 'string');
+    if (!pre || typeof pre !== 'object' || !lists(pre.loosens) || !lists(pre.breaks)) return unchecked('no answer');
+    const sources = lists(pre.sources) ? pre.sources : [];
+    for (const err of lists(pre.errors) ? pre.errors : []) this.logger.warn(`agent run ${run.id}: ${err}`);
+    if (pre.breaks.length) {
+      this.logger.warn(`agent run ${run.id}: ${adapter.name}'s managed settings (${sources.join(', ')}) ${pre.breaks.join('; ')}: stopped`);
+      return stop(adapter.brokenMessage({ ...pre, sources }));
+    }
+    if (pre.loosens.length) return this._withoutSandbox(run, { why: pre.loosens, message: adapter.withoutSandboxMessage({ ...pre, sources }), from: sources.join(', '), machine: pre.machine === true });
+    return true;
+  }
+
+  /**
    * An organization's settings replace TRIF's sandbox for this run (`why`: what they do, as phrases;
    * `message`: why it stopped, for the chat and `trif agent run`). With the user's consent for this agent
    * (withoutsandbox.js, from the side panel only): go on, logged, with a `sandbox` event (the panel marks
    * the chat "no TRIF sandbox"), and return true. Without: stop the run (an `error` with reason
    * "sandbox": the panel's choice card) and return false.
    */
-  _withoutSandbox(run, { why = [], message, from = '' }) {
+  _withoutSandbox(run, { why = [], message, from = '', machine = false }) {
     let ok = false;
     // (never a run for a phone: the consent is for the side panel's chats, a click on this computer)
     try { ok = !run.remote && !!this.withoutSandbox.allowed(run.agent); } catch (e) { this.logger.warn(`agent run ${run.id}: couldn't read the consent to run without TRIF's sandbox: ${e.message}`); }
@@ -1149,7 +1185,8 @@ class Runs {
     }
     run.sandboxRefused = true;
     this.logger.warn(`agent run ${run.id}: ${run.adapter.name}'s organization settings replace TRIF's sandbox${from ? ` (${from})` : ''}: stopped`);
-    this._emit(run, { kind: 'error', reason: 'sandbox', agent: run.agent, name: run.adapter.name, settingsName, why, message });
+    // (`machine`: settings on this computer, which apply to every login: the card offers no personal login)
+    this._emit(run, { kind: 'error', reason: 'sandbox', agent: run.agent, name: run.adapter.name, settingsName, why, ...(machine ? { machine: true } : {}), message });
     run.agentDone = { ok: false, result: message };
     this._kill(run, 500);
     return false;

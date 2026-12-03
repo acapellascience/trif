@@ -11,7 +11,7 @@ Phone mods are also kept the same on both devices. Start a mod on your phone, th
 ## What you need
 
 - **TRIF on your Mac**, in Chrome, with a coding agent set up. If you can chat with TRIF in its side panel, you're set.
-- **The TRIF app on your iPhone.**
+- **The TRIF app on your iPhone.** It's a free beta, through Apple's TestFlight app. On the Mac, under **Connect a phone** in Settings, click **Get it** and scan the code with your iPhone's camera.
 - **Both on the same Wi-Fi.** It doesn't work over mobile data or from somewhere else yet.
 - **The Mac awake, with Chrome open.** TRIF on the Mac only answers while Chrome is running.
 
@@ -23,7 +23,7 @@ Phone mods are also kept the same on both devices. Start a mod on your phone, th
 1. Open the TRIF side panel and go to **Settings**.
 2. Scroll to the bottom, to **Connect a phone**.
 3. Click **Connect a phone**. A square code appears. It works for 5 minutes, for one phone.
-4. If the Mac asks whether to let `node` accept incoming network connections, click **Allow**. That's TRIF's helper. You'll only see this if your Mac's firewall is on.
+4. If the Mac asks whether to let `node` accept incoming network connections, click **Allow**. That's TRIF's helper, on TRIF's own copy of Node. You'll only see this if your Mac's firewall is on, and it may ask again after a TRIF update.
 
 **On the iPhone**
 1. Open TRIF and tap the robot (🤖) to open the chat.
@@ -53,7 +53,7 @@ You can leave the app while it works. The Mac carries on, and the result is wait
 Sync is on as soon as a phone is connected. On the Mac, the switch is in Settings under Connect a phone: **Keep phone mods the same here and on connected phones**.
 
 1. On the Mac, open the same site in Chrome.
-2. In the TRIF side panel, click **Edit for mobile**. The tab moves into a phone-sized window, and the site thinks it's on an iPhone.
+2. In the TRIF side panel, click the phone button, then **Switch to phone view**. The tab moves into a phone-sized window, and the site thinks it's on an iPhone.
 3. The panel now lists your **phone mods**, including the ones you made on the iPhone. Chat with TRIF as usual. Here you can see the page full-size, run tests and go as deep as you like.
 4. When you're done, click **Back to desktop**.
 
@@ -86,7 +86,7 @@ If one side deleted a mod while the other edited it, the edit wins and the mod c
 ## What doesn't sync (yet)
 
 - **Desktop mods** stay on the computer. Only phone mods sync.
-- **On/off switches** are per device. Turning a mod off on the phone doesn't turn it off on the Mac.
+- **On/off switches** sync: turn a mod off on the phone and it's off on the Mac too, and the other way round. The one exception is safe mode. A mod it switched off stays off only on that device.
 
 ---
 
@@ -97,6 +97,7 @@ If one side deleted a mod while the other edited it, the edit wins and the mod c
 | **Can't find *your Mac*…** | Check that the Mac is awake, on the same Wi-Fi, and has Chrome open. If you removed this iPhone on the Mac, pair again. |
 | **TRIF needs Local Network access…** | Tap **Open Settings** and turn on **Local Network** for TRIF. |
 | **TRIF can't use the camera…** | Tap **Open Settings** and turn on **Camera** for TRIF. |
+| The Camera app shows nothing for the code, or **Safari cannot open the page** | That's the pairing code, and it needs the TRIF app. On the Mac, click **Get it** under Connect a phone, install the app, then click **Connect a phone** again. |
 | **That code didn't work…** | The code was already used or is over 5 minutes old. On the Mac, click **Connect a phone** again for a new one. |
 | ***your Mac* has no coding agent set up for TRIF yet.** | Set up a coding agent in TRIF's side panel on the Mac. If the chat works there, the phone will work too. |
 | ***your Mac*'s coding agent isn't logged in.** | Log in to it in TRIF on the Mac, then ask again. |
@@ -113,4 +114,5 @@ If one side deleted a mod while the other edited it, the edit wins and the mod c
 
 - **Only paired phones can connect.** Everything between them is encrypted with keys made during pairing.
 - **The Mac listens only while a phone is paired** (or a code is showing) and the switch is on.
+- While it listens, it listens on every network your Mac is on, not only your home Wi-Fi. On a café's Wi-Fi or a VPN, others there can see that your Mac has TRIF's phone link on, but only your paired phone can connect. To close it while you're away, turn off **Let connected phones reach this computer**.
 - **The agent on your Mac works inside TRIF's sandbox** and writes phone mods only. It can't touch your desktop mods.

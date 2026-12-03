@@ -282,14 +282,16 @@ function keyOfModId(modId, uid = null) {
 function modIdOf(id) { const { folder, name } = parseId(id); return `${folder}/${name}`; }
 
 const OFF_SITE_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
-/** {on, off, at, fresh?} as the wire carries a switch: on (bool), off (the sites it's switched off on, sorted), at (ms
- * of its last change by the person; 0: never), fresh (off only because it came new from outside and was never
- * switched: no choice of the person's). Anything else: null. */
+/** {on, off, at, fresh?, safe?} as the wire carries a switch: on (bool), off (the sites it's switched off on, sorted),
+ * at (ms of its last change by the person; 0: never), fresh (off only because it came new from outside and was never
+ * switched: no choice of the person's), safe (off, or off on some sites, because that device's safe mode switched it
+ * off after the mod took the app down, and the person hasn't switched it since: it stays so on that device, whatever
+ * the other side's switch says: planSwitches). Anything else: null. */
 function readSwitch(v) {
   if (!v || typeof v !== 'object' || typeof v.on !== 'boolean') return null;
   const off = Array.isArray(v.off) ? [...new Set(v.off.filter((x) => typeof x === 'string' && x.length <= 253 && OFF_SITE_RE.test(x)))].sort().slice(0, 200) : [];
   const at = typeof v.at === 'number' && Number.isFinite(v.at) && v.at > 0 ? Math.min(Math.floor(v.at), 8.64e15) : 0;
-  return { on: v.on, off, at, ...(v.fresh === true && !v.on && !at ? { fresh: true } : {}) };
+  return { on: v.on, off, at, ...(v.fresh === true && !v.on && !at ? { fresh: true } : {}), ...(v.safe === true && (!v.on || off.length) ? { safe: true } : {}) };
 }
 /** What a switch is, without when: two equal keys are the same switch. */
 const switchKey = (s) => `${s.on ? 'on' : 'off'}|${s.off.join(',')}`;
@@ -328,6 +330,9 @@ const sent = ({ id, on, off, at }) => ({ id, on, off, at });
  *   P = C: in sync. P = B: the computer's goes to the phone. C = B: the phone's to the computer. Both changed (or no
  *   base): the later change (`at`) wins; the same time: the phone's (as D5), unless the phone's is a fresh off (never a
  *   choice: a new mod from outside, never switched) and the computer's isn't.
+ *   A side whose switch is `safe` (its safe mode switched the mod off there; Tim, 2026-11-22) is never sent the
+ *   other's: the mod stays as safe mode left it on that device until the person switches it there. Its own switch
+ *   still goes to the other side by the rule above (D15), and while the two differ nothing is agreed.
  */
 function planSwitches({ ids, phone, computer, base = {} }) {
   const out = { toPhone: [], toComputer: [], agreed: {} };
@@ -342,13 +347,16 @@ function planSwitches({ ids, phone, computer, base = {} }) {
     const kc = switchKey(C);
     if (kp === kc) { out.agreed[id] = kp; continue; }
     const B = Object.prototype.hasOwnProperty.call(base, id) ? base[id] : null;
-    if (kp === B) out.toPhone.push(sent({ id, ...C }));
-    else if (kc === B) out.toComputer.push(sent({ id, ...P }));
-    else if (C.at > P.at) out.toPhone.push(sent({ id, ...C }));
-    else if (C.at < P.at) out.toComputer.push(sent({ id, ...P }));
+    let to;
+    if (kp === B) to = 'phone';
+    else if (kc === B) to = 'computer';
+    else if (C.at > P.at) to = 'phone';
+    else if (C.at < P.at) to = 'computer';
     // (the same time, both never switched as a rule after an update: a side whose off was never a choice yields)
-    else if (P.fresh && !C.fresh) out.toPhone.push(sent({ id, ...C }));
-    else out.toComputer.push(sent({ id, ...P }));
+    else to = P.fresh && !C.fresh ? 'phone' : 'computer';
+    // (safe mode's switch-off stays on its own device: sync never switches it back)
+    if (to === 'phone' && !P.safe) out.toPhone.push(sent({ id, ...C }));
+    else if (to === 'computer' && !C.safe) out.toComputer.push(sent({ id, ...P }));
   }
   return out;
 }

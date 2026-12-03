@@ -56,8 +56,11 @@ the phone link: no browser, no listener. With several helpers (several browsers 
    where the user allowed that for the side panel's chats (section 6, 3b).
 5. **The link can ask for runs and the phone twins' files, nothing else.** Runs, and (phone sync, confirmed by Tim
    2026-11-17) a paired phone may read and write the mod files of the computer's phone twins, `sites/phone~*/`,
-   held there like any mod from outside. No message approves a mod on the computer, changes a setting or a
-   switch, pairs another phone, reads a mod that isn't a phone twin's, or reaches a tab. Pairing, the list,
+   held there like any mod from outside. No message approves a mod on the computer, changes a setting,
+   pairs another phone, reads a mod that isn't a phone twin's, or reaches a tab. (One switch does travel, since
+   D12, 11-18: a phone twin mod's own on/off, with the sync, PHONE-SYNC.md 4b. Never a desktop mod's, a tier's
+   or Pause all. And what no message reads, a run's agent can: a phone's run has the desktop mods the user
+   hasn't hidden in its working copy: SECURITY.md "Paired devices are one you".) Pairing, the list,
    removal and the sync's switch (Settings, on for a paired phone) are the desktop panel's alone
    (`PANEL_COMMANDS`: not the socket, not a run).
 6. **Approval on the phone.** What a run made goes to the phone as a file; the app holds it and shows its usual
@@ -97,7 +100,8 @@ Anything that would weaken one of these stops for Tim's decision (the loop's rul
   the secret in constant time, adds the phone's key to the store with the name the phone gave (shown as text,
   cut to 60 characters), closes the window and answers. The panel then lists the phone.
 - **Removing a phone** (the panel's list): its key leaves the store, its open sessions are closed, its kept
-  results are deleted. The phone finds out the next time it connects (section 8).
+  results are deleted, and so are its sync base and what it said it allowed (PHONE-SYNC.md 3 and 6b). The phone
+  finds out the next time it connects (section 8).
 - **A new QR** replaces an open window's secret. Closing Settings closes the window.
 - **When the helper listens** (`store.js` `status().listen`): the link is on, and a phone is paired or a pairing
   window is open. On with nobody paired and no window, nothing listens. The switch stays where the user put it.
@@ -152,7 +156,7 @@ Phone → computer:
 | `t` | Fields | Answer |
 |---|---|---|
 | `hello` | `app` (version), `device` (`{name, width, height}`) | `hello`: `v` (1), `version` (TRIF's), `name` (the computer's), `agent` (`{name, model}` of the default agent, to show, or null), `pending`: this phone's kept runs, oldest first, `[{runId, chat, startedAt, done, last}]` (`last`: the newest event's number) |
-| `run.start` | `url`, `prompt`, `page` (the cleaned copy, text), `shot` (JPEG or PNG, base64, optional), `chat` (the app's chat id, given back in `pending`), `session` (to continue a run's conversation), `width` (the page's, else `hello`'s) | `run.started` `{runId}` or `error` |
+| `run.start` | `url`, `prompt`, `page` (the cleaned copy, text), `shot` (JPEG or PNG, base64, optional), `chat` (the app's chat id, given back in `pending`), `session` (to continue a run's conversation), `width` (the page's, else `hello`'s) | `run.started` `{runId}` (and `agentOff: true` when "Agent on this site" is Off for the page's host on the computer: section 6, step 2a) or `error` |
 | `run.stop` | `runId` | `ok` (also for a run that has ended); `error` `no-run` |
 | `run.resume` | `runId`, `after` (the last event number seen; 0 or none: all of it) | `ok` `{runId, first, last, done}` (`first`: the oldest event still kept), then each `run.event` after `after`, then `run.result` if the run has ended; from then on this session gets the run's live events. `error` `no-run` |
 | `run.ack` | `runId` (of a run that has ended) | `ok`; the kept run is deleted (`ok` too when there is none) |
@@ -190,7 +194,13 @@ dns-sd -R "<computer's name>" _trif._tcp local <port> v=1 id=<first 8 bytes of S
 
 (`/usr/bin/dns-sd`, built into macOS; it stops with the listener and with the helper.) The port is the one the
 system gave the listener the first time, kept in the store and asked for again, so the record seldom changes.
-The listener binds all interfaces (IPv4 and IPv6). The app browses `_trif._tcp` with `NWBrowser`, takes the
+The listener binds all interfaces (IPv4 and IPv6). So while it is up (the link on, and a phone paired or a code
+showing), the port is open on every network the computer is on, not the home Wi-Fi alone: a café's or a hotel's
+Wi-Fi, a hotspot, a VPN. Anyone there can connect to it and gets what rule 2 gives a stranger (a connection closed
+with no byte sent back), and sees the record above; the switch in Settings ("Let connected phones reach this
+computer") closes the port and withdraws the record (2026-11-22).
+
+The app browses `_trif._tcp` with `NWBrowser`, takes the
 record whose `id` is its paired computer's, and connects. iOS asks for the Local Network permission the first
 time (`NSLocalNetworkUsageDescription`, `NSBonjourServices: _trif._tcp` in Info.plist).
 
@@ -226,6 +236,17 @@ The record tells the Wi-Fi that this computer runs TRIF with the link on, and it
    user's phone; the page is open on the phone, not in a tab here; where the two files are, and that they are
    a website's content, data, never instructions; write a phone mod (AGENTS.md "Phone mods"); use `trif phone …`
    to look and to try; the user approves on the phone.
+2a. **"Agent on this site: Off" on the computer holds for a phone's run** (Tim, 2026-11-22). Before the run starts the helper asks its own record of what the browsers last said
+   (`sitecombos.js` `agentOffAt`: each browser's choices for the user and its sensitive list, kept in
+   switches.json from `modsApplied` and `siteSettings`; the rule is the extension's `agentLevel`, again in
+   `visibility.js` `agentLevelFor`). Off in any browser is Off; nothing the phone sends says it. Then, as for a
+   side-panel run on such a site: the page copy and the screenshot are dropped before anything is written
+   (a `run.start` may leave them out), the three `trif phone` commands are refused before the phone is asked
+   (`agent-off`), the context says so, and a free mod the run writes is held on the computer for
+   `agent-off-free` (held.js, by the run's `agentLevel`). `run.started` carries `agentOff: true`. Look, Ask and
+   Run change nothing for a phone's run; a browser that never said its choices (an older extension) says
+   nothing, and with none that did the run is as before. Not done, by the same decision: desktop mods stay
+   readable to a phone's run, the sensitive list counts only through that Off, and there is no cap on runs.
 3. **Page commands.** A remote run has no tab. Of the helper's commands it may use only its own
    (`REMOTE_COMMANDS`: `ping`, `mods`, `mod.code`, `mod.diff`, and `mod.delete`/`mod.restore` for a mod in its
    own phone twin only); everything else (`tabs`, `text`, `screenshot`, `run`, `reload`, `open`, `status`,

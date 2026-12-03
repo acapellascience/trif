@@ -42,8 +42,11 @@ Policy doesn't block it, as it blocks a free mod's `fetch` on x.com). GET only, 
 of the mod's, so it never acts as the person there. Every part of an address that changes is the header's own
 text, one of its `[words]`, a whole number in its `{min-max}` (at most 1000 apart) or `{key}`, the value the
 same server last sent back under that key (a next-page cursor); TRIF builds the address again from those, so
-no text of the mod's goes in. 2 MB, 15 s, 3 at once and 30 a minute per mod in a tab; text or JSON only;
-redirects only within the origin. What's left is which address it loads and when, which the server sees, so
+no text of the mod's goes in. An address has at most 1024 forms (2^10: its ranges and lists multiplied, a
+parameter that may be left out counting one more), so a request tells the server ten bits of the mod's
+choosing at most; and a header's addresses are all local (this computer, its network) or all remote. 2 MB, 15 s,
+3 at once and 30 a minute per mod in a tab, across its documents and frames; text or JSON only;
+no redirects. What's left is which address it loads and when, which the server sees, so
 `load` with any read power warns ("Together, it could put what it reads into an address it loads") and is
 refused beside another boxed mod's read (the page-wide rules). The browser's access to each site it loads
 from is the usual per-site prompt, asked for at Allow. Rules: extension/loadpower.js; the hold's words:
@@ -75,10 +78,17 @@ keeps it narrow, and which of Tim's current mods would use it.
    SAFE-MODS.md).
    - Gets: parsed JSON copies of responses matching declared URL patterns; returns the filtered data.
    - Hold: **"It can see and filter what x.com sends this page (posts, profiles), but can't send anything."**
-   - Narrowing: **the mod may only remove or reorder, never invent.** Every string in what it returns has to
-     appear in what it got, or TRIF keeps the original. That matters because a page fetches the URLs
-     in its own data (media, next-page cursors). A mod that could write a new URL into a response could
-     make the page send for it.
+   - Narrowing: **the mod may only take out, reorder and move whole items, never invent or swap.** Since 11-23
+     (Tim; extension/sitedata.js), the result is matched against the site's data
+     place by place: a plain value is the site's at the same place (or, for an address the site sent, that
+     address with whole query parameters taken out); an object's kept fields are the site's fields of the same
+     names; a list's items are its items, each once, in any order; a whole item may move intact into a list
+     from anywhere (flattening shelves) or up in place of the value it was inside (unwrapping a repost), each
+     of the site's used once. Nothing else moves: no value between fields or items. Otherwise TRIF keeps the original and the mod's errors say what and where. Untouched items match
+     by a fingerprint worked out once. That matters because a page fetches the URLs in its own data (media,
+     next-page cursors) and acts on its ids and flags: a mod that could write a new URL, or put one item's id
+     on another, could make the page send for it. The same rule for filterEmbedded and filterGlobal. (The
+     phone takes it with its next `node mobile/prepare.js`: sandbox.js and sitedata.js.)
    - Uses: Instagram following-only, hide-ai-content, hide-reposts; YouTube no-auto-radio and
      subscriptions-only; Facebook remove-pages; Detox Timeline's filtering half.
 4. **`page-data`**: the page's own data behind an element (React props and state).
@@ -172,6 +182,14 @@ your click lands somewhere else) is possible for every tier, rules included, and
 - A boxed mod from outside the chat starts off, as any mod does.
 - In Safari, where there's no sandbox, it's held like any boxed mod there and runs as a free mod if
   allowed.
+
+*Since 11-23 (Tim: "Blocking events should be a power. And require a power."):* a boxed
+mod's `preventDefault()` on the page's own events is part of `block-events`, not free. It works on the mod's own elements as
+before, and on the page's only for an event the header's `block-events` declares (a click only on what the
+header names); anywhere else the call does nothing and the mod's log says why, once a kind of event
+(sandbox.js `mayPrevent`). Beside another mod's read it didn't ask for, the page-wide rules turn it off as
+they do `trif.block`'s function. The two shipped mods that call it (Tune Composer, which declares its keys,
+and Profile Styler, on its own button) are unchanged.
 
 ## What it would mean for Tim's mods
 

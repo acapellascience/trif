@@ -16,6 +16,7 @@ One file per customization: a header, then the mod.
 // @name        Hide reposts
 // @description Removes reposts from the X home timeline
 // @match       https://x.com/*
+// @run-at      document-start
 // @risk        1 hides promoted posts, so their ad impressions never report
 // ==/WebMod==
 (() => {
@@ -26,11 +27,10 @@ One file per customization: a header, then the mod.
 - **One mod per customization**, `sites/<site>/<mod>.js`, named for what it does. Its id is `<site>/<mod>`.
   Separate mods can be switched off separately.
 - Header defaults: `@match` = the folder's site and its subdomains; `@run-at document-start`; `@name` = file
-  name. `@match`/`@exclude` repeat (Chrome match patterns). Another domain's `@match` only if it really
-  serves pages (amazon.ca): twitter.com only redirects to x.com, so a line for it never runs.
-- `@id <id>`: the mod's stable id, which TRIF adds when it writes a mod (a panel edit or rename, an import, the
-  phone). Keep it exactly as it is; never write one or copy it into a new mod (a copy is taken for the same mod).
-  To rename a mod, change `@name` and leave the file name (the panel's Rename moves the file).
+  name. `@match`/`@exclude` repeat (Chrome match patterns). Add a `@match` only for a domain the site really
+  serves pages on (amazon.ca beside amazon.com), not one that only redirects (twitter.com goes to x.com).
+- `@id <id>`: TRIF adds it when it writes a mod. Keep that line as it is when you edit; never write or copy one
+  (a copy is taken for the same mod). To rename, change `@name` and leave the file name.
 - `@description`: **4 to 9 plain words** on what the user will see. Always include it; update it when the mod
   changes.
 - `@risk <0|1|2> <why>`: see "Account safety". Always include it.
@@ -50,7 +50,7 @@ A mod runs wherever its `@match` says; its folder is its home.
 
 ### Phone mods
 
-The panel's "Edit for mobile" opens TRIF's phone view: the tab in a phone-wide window where the site sees an
+The panel's phone button, "Switch to phone view", opens TRIF's phone view: the tab in a phone-wide window where the site sees an
 iPhone (Safari's user agent, touch, no hover) and shows its mobile layout. It's a TRIF of its own:
 - Phone mods go in the site's phone twin, `sites/phone~<site>/` (`trif new phone~x.com <name>`), the only
   folder a phone-view chat can write. They run only in the phone view, never in a desktop tab. Their `@match`

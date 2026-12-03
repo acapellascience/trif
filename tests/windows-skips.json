@@ -14,7 +14,8 @@
     "phone-link": "their keyring and dns-sd stand-ins are scripts for the Mac's security and dns-sd (Windows' keyring is Credential Manager, its announcer trif-dnssd.exe). What Windows has of it: tests/phone-link-windows.test.js (the announcer and its program, the firewall line) and windows.yml's announcer step",
     "modes": "about file modes (600, 700), which do nothing on Windows: the profile folder's access list keeps other users out (docs/WINDOWS.md)",
     "runtime-posix": "about TRIF's own Node on macOS and Linux: fake .tar.gz archives whose node is a shell script (Windows' .zip: tests/runtime.test.js \"ensureRuntime on Windows: …\" elsewhere, and tests/windows-clean-machine.js for real)",
-    "install-sh": "install.sh is for macOS and Linux and is checked with /bin/sh (Windows' install.ps1: tests/install-script.test.js \"installScriptWindows: …\", tests/windows-clean-machine.js)"
+    "install-sh": "install.sh is for macOS and Linux and is checked with /bin/sh (Windows' install.ps1: tests/install-script.test.js \"installScriptWindows: …\", tests/windows-clean-machine.js)",
+    "fake-agent": "the stand-in agent is a #! script, which Windows can't start as a program (Windows' own runs: tests/windows-runs.test.js)"
   },
   "files": {
     "agent-keys.test.js": {
@@ -75,7 +76,7 @@
       "`trif agent open-model`: --set-key from stdin (never argv), --remove-key; --key-env gone; doctor: key saved or missing (never shown), key variables in the environment": "keychain",
       "codex-oss prepare: a proxy only with a saved key, read afresh each run; the run closes it; settings say whether one is saved": "keychain",
       "command: local Ollama, LM Studio, OpenRouter (through the key proxy), custom URL with resume": "open-model",
-      "helper: codex-oss listed (experimental, never the default); settings and the API key through agent.openModel*; refused from a run": "open-model",
+      "helper: codex-oss listed (never the default); settings and the API key through agent.openModel*; refused from a run": "open-model",
       "helper: no key, Ollama down or the model missing: the run fails fast with the fix, Codex never starts": "open-model",
       "helper: the key never reaches Codex (no env, no argv): read from the keyring, the run's key proxy adds it, closes after; never in logs or events": "keychain",
       "keyring: macOS `security` (written through -i on stdin, as hex: never in argv), Linux secret-tool, none; keys checked": "keychain"
@@ -186,6 +187,10 @@
       "uninstall --all: needs --yes without a terminal; then removes keys, the private folder, mailboxes and the workspace": "setup",
       "uninstall --all keeps a mods folder set outside the workspace": "setup",
       "uninstall stops the running helpers, and refuses a folder that isn't a workspace": "setup"
+    },
+    "codex-managed.test.js": {
+      "helper: Codex with an organization's requirements.toml on the computer: stopped before it starts, the card (why, on this computer); consent lets it go on, marked": "fake-agent",
+      "helper: Codex with none of them: it runs, with no card": "fake-agent"
     }
   }
 }

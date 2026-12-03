@@ -4,7 +4,7 @@
 //   trif-host.bat  what the native host manifests name. A manifest's "path" can't carry arguments, so it
 //                  must be a program; browsers run a .bat through `cmd.exe /d /c` (Chrome adds the
 //                  caller's origin and --parent-window=<id>, Firefox the manifest's path and the add-on's
-//                  ID; host.js ignores its arguments). `@echo off` comes first: anything cmd.exe printed
+//                  ID; host.js reads Chrome's origin, the first, to know which TRIF started it). `@echo off` comes first: anything cmd.exe printed
 //                  would land in the native messaging stream.
 //   trif.cmd       the `trif` command for Command Prompt and PowerShell (both find .cmd through PATHEXT).
 //                  No trif.ps1: PowerShell would prefer it, and its default execution policy refuses

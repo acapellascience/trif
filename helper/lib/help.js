@@ -465,7 +465,7 @@ agent login logs the agent in through the helper, like the side panel's Log in b
 only; it runs \`claude auth login\`): it prints a sign-in URL, then reads the code that page shows
 from stdin. Exit code 1 if it didn't end up logged in.
 
-agent open-model (experimental) shows or sets where the open-model agent (codex-oss: an open model run
+agent open-model shows or sets where the open-model agent (codex-oss: an open model run
 through Codex) gets its model: --provider ollama|lmstudio|openrouter|custom, --model NAME, --base-url URL
 (custom servers). Saved in config.json "openModel". --set-key saves the provider's API key in the system
 keyring (the macOS Keychain; secret-tool on Linux), read from stdin or asked for without echo, never from

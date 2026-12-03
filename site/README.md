@@ -12,11 +12,31 @@ every request there to the same path on `timsrobot.com`, so older installs' "Rep
 - `src/report.js`: checking a report and writing its email (tested in `tests/site.test.js`).
 - `src/demo.js`: the home page's demo (below).
 - `src/notes.js`: `/notes/<slug>`, Tim's longer posts from X, for people who aren't on X (below).
+- `/privacy`: the privacy policy, `store/PRIVACY.md` (the one copy) made into HTML by `build-pages.js` (run by
+  `build-demo.js`, so every deploy has it) into `src/pages-data.js`; `tests/site-privacy.test.js` checks it's up to date.
 - `src/clip.js`: `/clip` and `/clip.js`, the iPhone app's Home Screen icon. The app opens
   `x-safari-https://timsrobot.com/clip#<profile>`; the page reads the profile from the `#` part (never sent here),
   clears it from the address bar, checks it is a TRIF Home Screen icon and nothing else (one Web Clip opening
   `trif://open?url=https://…`), and hands it to Safari as a download ("Profile Downloaded"). No requests, no
   cookies, nothing stored. Its words: docs/CLIP-PAGE-STRINGS.md.
+
+## The phone page
+
+`timsrobot.com/phone` (`phonePage` in `src/pages.js`): getting the phone app (TestFlight's public link is
+`extension/phoneapp.js` PHONE_APP_URL; while it's null the page says the link is coming and the home page has no line
+for it) and, both optional, what can be added to the app: **harnesses** (`site/phone/harnesses/`, copied from branch
+`harness` at the commit in `build-phone.js` HARNESSES_FROM) and **Tim's mods** (`site/phone/mods/<site>/<mod>.js`,
+as desktop keeps them, <site> being the one the app files the mod under: its @match's host without `*.` and `www.`),
+in **packages** (`site/phone/packages.json`: one site's set each, a DRAFT one-line description, the source and date). `/harnesses` (the app's own setup link) redirects to `/phone#harnesses`.
+
+`node site/build-phone.js` (also run by `build-demo.js`, so by every deploy, and by `dev.js`) bundles them into
+`src/phone-files.js`, each with its **Add to TRIF** link, `trif://add?v=1&name=<site>-<mod>.js&z=<raw deflate,
+base64url>&h=<16 hex of its sha256>` (256 KB at most: the app's decoder, FolderWatch.swift). A package also gets one link for all its mods,
+`trif://add?v=2&pack=<name>&z=<the UTF-8 JSON {"pack", "files": [{"name", "text"}]}, packed the same way>&h=<16 hex of
+the JSON's sha256>` (1 MB of JSON, 64 files at most), and a .zip of its files. A mod's browser-origin header lines are
+left out. On a computer each item shows a QR code of `/phone#<id>` instead of the button (a whole
+file is too long for any QR code); every item also has its file at `/phone/files/<site>-<mod>.js` (a download).
+`tests/phone-page.test.js` reads every link back as the app does.
 
 ## The demo
 

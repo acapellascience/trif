@@ -31,7 +31,7 @@ named.
 | D12 | **A mod's switches sync** (Tim, 2026-11-18: "so editing continues seamlessly"): its on/off and its per-site switches follow the last change on either side, by the same base and three-way rule as the text (section 4b). Changed on both since they last agreed: **the later change wins** (each side stamps when the person last switched it; the same time: the phone's, as D5). | 4b |
 | D13 | **Approvals stay per device, but gentler, both ways** (Tim, 2026-11-18). A synced mod that waits for an OK still waits (consent is per device; sync is never a way round a hold, nothing is ever approved by it), but when the other device allowed this very version, its card says "You allowed this on {device}." and its one Allow is the same Allow. The other side's approval travels only as a hint: the mod's sync key, the revision allowed there, its tier and powers (the device's name is the one it was paired under, never the wire's). It counts only if the arriving revision is that one AND it asks for nothing beyond that tier and those powers; otherwise the normal card. | 6b |
 | D14 | **A site's tier (group) switches and Pause all stay each device's.** Pause all is a safety switch: it stops everything on the device in your hand, and must never be turned on or off from elsewhere. A tier's switch (On / Off for a site's style, boxed or free mods) is the same kind of brake, for one site; and the computer's phone view is a testing ground (Tim, 2026-11-18), where those brakes are for testing. Only a mod's own switches sync. | 4b |
-| D15 | **Safe mode's switch-offs on the phone sync like any switch** (they change the mod's own switch): a mod that took the phone down is off in the computer's phone view too, until switched on on either side. The alternative (a per-device layer for safe mode) is open for Tim. | 4b |
+| D15 | **Safe mode's switch-offs on the phone sync like any switch** (they change the mod's own switch): a mod that took the phone down is off in the computer's phone view too, until switched on on either side. The alternative (a per-device layer for safe mode) is open for Tim. **Since 2026-11-22 (Tim): the switch-off stays on the device whose safe mode set it; sync never switches it back on there.** The device marks that switch `safe` on the wire while it is still as safe mode left it; the plan (sync.js `planSwitches`, the helper's) never sends the other side's switch to a side whose own is `safe`. So the computer's phone view can be switched on again and the phone stays off until the person switches it there. | 4b |
 | D16 | **One sync key** (`sync.js syncKey`, Swift `PhoneSync.key`): every switch and hint record is keyed through it. Since 11-18 it's the mod's stable id where it has one (`<site>#<@id>`, section 2a), else its file id (`<site>/<name>`, as before): a renamed mod keeps its switch and its hint. | 2a |
 | D17 | **Stable mod ids and renaming** (Tim, 2026-11-18: "Knowing it's the same mod should use a separate ID, instead of relying on equivalent names"): each mod carries `// @id <id>` in its header (section 2a); sync knows a mod by it, and by its name only where a side has no id (the first sync, old peers). A mod can be renamed in its details on both devices; its file follows the name, and a rename syncs as a rename. | 2a, 4 |
 | D11 | **A switch, on for a paired phone.** Pairing is the opt-in, so a paired phone syncs; Settings' Connect a phone has "Keep phone mods the same here and on connected phones" under the link's switch to turn it off (the store's `sync`, only `false` is off; `phone.sync`, the panel's alone). Off, every `sync.*` is answered `off` and no nudge goes out. Tim, 2026-11-17 (in place of the round-3 draft's off by default). | 9 |
@@ -113,9 +113,9 @@ header's `@name` and `@id` lines taken out (each whole line with its line ending
 mods.js reads it, the last non-empty `@name`; and the id; each '' when there's none). A rename changes `meta` alone;
 an edit of the code `body`.
 
-Removing a phone deletes its base. Pairing again starts with no base: the first sync joins the two sets (a mod on
-one side only is copied to the other; the same text on both is in sync; different text on both is a conflict,
-section 4), so nothing is lost.
+Removing a phone deletes its base, and what it said it allowed (the approval hints, section 6b). Pairing again
+starts with no base: the first sync joins the two sets (a mod on one side only is copied to the other; the same text
+on both is in sync; different text on both is a conflict, section 4), so nothing is lost.
 
 ## 4. Deciding: the three-way rule
 
@@ -170,6 +170,12 @@ own setting (which takes the other side's `at`), isn't a change of the person's.
 On a sensitive site (claude.ai, mail.google.com: its twin, `phone~claude.ai`, is that site's own, lib.js `modHome`)
 a synced mod starts off as any new mod does, and the person's switch on the phone counts as their choice there: it
 comes over like any other (consent that waits per device is a hold's, D13, not a switch's).
+A switch that a device's safe mode set (D15) carries `safe: true` from that device for as long as the person hasn't
+switched the mod there since (`readSwitch` takes it only on a switch that is off, or off on some site). A side whose
+switch is `safe` is never sent the other's, whichever of the cases above applies; its own still goes to the other
+side by them; while the two differ nothing is agreed, so the next sync decides the same. The mark never travels on:
+`plan.switches` and the extension's `phoneSwitches` carry `{id, on, off, at}` only. The computer has no safe mode
+today; the rule is the same for either side.
 
 The computer keeps the switches' base beside the files' (section 3), per sync key. For each mod both sides have once
 the sync's files are done (not one removed, not a conflict's sibling, which starts as a new mod does), with P, C, B
@@ -240,6 +246,12 @@ the same for each phone twin mod not held there). Nothing else: no need keys, no
   allowed this on {computer}." (the paired computer's name). Never approved by it.
 - Changed code (another revision), more powers, a higher tier, or no hint: the normal card. A hint never approves,
   never switches anything on, and is never sent for a mod waiting there.
+- **A hint lasts as long as its phone is paired** (2026-11-22). Every row carries its phone's id (`phone`),
+  and has since hints began. The rows of a phone that isn't paired any more go, and the holds are worked out again
+  so that no card names it: when it is removed in Settings (`link.js` `phone.remove`), and on any change of the
+  paired phones, the computer's new key dropping them all included (`syncsession.js` `_removed`). When the sync
+  starts in a helper, every row no paired phone stands behind goes too: a phone removed before this was so, and a
+  row with no phone id (none was ever written; a file changed by hand).
 
 ## 7. The wire (additions to PHONE-LINK.md section 4)
 
@@ -287,7 +299,7 @@ Computer → phone:
 |---|---|
 | `sync.changed` | none. A phone twin's file changed on the computer (a desktop phone-view chat, an edit, a restore), or a phone twin mod's switch did (the extension's report; since 11-19 not for the phone's own switch arriving there, `sync.js switchNews`: that echo made each switch on the phone a second sync begun within a second, refused `busy`). Sent to that phone's live session, at most every 2 seconds; the phone answers with `sync.begin` when it's ready. It carries no mod and names none. |
 
-Error codes: `bad-mod`, `too-big`, `changed`, `no-sync`, `busy` (more than one `sync.begin` a second; the app keeps 1.2 s between its begins and tries a `busy` again quietly, never saying it), `off`
+Error codes: `bad-mod`, `too-big` (a mod over 1 MB, more than 500 mods in `sync.begin`, the twins over 16 MB, and the cap on the computer below), `changed`, `no-sync`, `busy` (more than one `sync.begin` a second; the app keeps 1.2 s between its begins and tries a `busy` again quietly, never saying it), `off`
 (syncing is switched off on the computer: `PhoneSync`'s `enabled`, every `sync.*` answered so, nothing read or
 written).
 
@@ -301,6 +313,28 @@ together 16 MB (helper's own limit for all mods); a `sync.put` is checked as an 
 written: valid UTF-8, no NUL, a `==WebMod==` header the helper's reader takes (`mods.js` `buildMod`), within the
 limits. The file is written in a fresh temporary file in the twin and renamed into place; the twin must be a real
 folder (not a link, `lstat`), made if missing, and the file is never followed if it is a link.
+
+**The cap on the computer** (2026-11-22; `syncsession.js` `_write`, `_twins`, `_kept`). "500 mods a side" is what
+the computer holds, counted on the disk at each write, whichever phone or chat put it there (paired phones share
+the twins):
+
+- **The twins: 500 mod files** (`sites/phone~*/*.js` together). A write that would make file 501 is refused: a
+  `sync.put` of a new mod with `too-big` ("more than 500 phone mods on the computer"), a conflict's computer
+  version beside it with the plan's `skipped` ("changed on both, and the computer couldn't keep both yet": neither
+  side's version is taken, so nothing is lost). A change to a mod that's there is no new file. A delete makes room,
+  and the computer does its deletes in `sync.begin`, before any `sync.put`: a phone at 500 mods that deletes ten and
+  adds ten in one sync is never refused.
+- **What the syncs leave behind: 5,000 entries and 160 MB**, in `history/phone~*/` (the entries a sync made, their
+  `.source` is `phone`: the version before each change, a marker for each new mod) and `trash/phone~*/` (every
+  mod there) together, counting those no older than the 30 days history and trash keep them, by their own stamps.
+  Ten times the 500 mods and the 16 MB: every mod replaced or deleted ten times in a month. A `sync.put` past
+  either is refused `too-big` ("more than 5000 changes from phones kept on the computer (history and trash, 30
+  days)", "more than 160 MB of changes …"), until enough of it is 30 days old. A delete is never refused: it adds no
+  text, the trash keeps the file, and that counts for the next write.
+
+Both are protocol text, as every error's message: the app shows its own words. A phone that syncs as a person uses
+it doesn't meet either (`tests/guards-phone.test.js`: 500 mods, 45 days of deleting, adding back and changing,
+one day everything deleted and restored: 2,500 entries at the most).
 
 ## 8. When it syncs
 
@@ -329,7 +363,9 @@ confirmed on 2026-11-17 (PHONE-LINK.md rules 3 and 5 now say so); nothing else c
   names a folder or a path; a sync names a phone mod by its id, which the helper turns into
   `sites/phone~<site>/<name>.js` itself after the checks of section 2. The computer writes only there.
 - **Rule 5** ("the link can ask for runs and nothing else") becomes: runs, and the phone twins' files by sync. Still
-  no message approves a mod, changes a setting or a switch, pairs, reads a desktop mod or reaches a tab.
+  no message approves a mod, changes a setting, pairs, reads a desktop mod or reaches a tab. (Written 11-17;
+  since D12, 11-18, a sync does carry a phone twin mod's own switch, section 4b: never a desktop mod's, a tier's
+  or Pause all.)
 
 What that adds, said plainly: a paired phone can now put a mod file in the computer's phone twins, where the desktop
 phone view runs it in the desktop browser. held.js judges it there as any mod from outside, so one that can send,

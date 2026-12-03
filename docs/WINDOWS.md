@@ -181,7 +181,7 @@ it's tested. "Phase 1" is the Windows work from 0.2.0 that this branch carried f
 |---|---|---|
 | Claude Code's sandbox (Seatbelt) confines a run's commands | **Claude Code has no sandbox on native Windows** (its docs: "On native Windows, Claude Code runs commands unsandboxed"; with `failIfUnavailable`, which TRIF sets, it exits at startup) | see [The sandbox](#the-sandbox) |
 | Codex's sandbox (Seatbelt) with TRIF's permission profile | Codex has three on Windows; **only the two that need something from the user can take TRIF's profile** | agents.js (**seen**); see [The sandbox](#the-sandbox) |
-| Claude Code's managed settings: `/Library/Application Support/ClaudeCode`, MDM plists | Windows keeps them elsewhere (`C:\Program Files\ClaudeCode\managed-settings.json`, policies in the registry). `claude-managed.js` doesn't look there | **left**: before runs ship |
+| Claude Code's managed settings: `/Library/Application Support/ClaudeCode`, MDM plists | Windows keeps them elsewhere (`C:\Program Files\ClaudeCode\managed-settings.json`, policies in the registry) | **done** (`claude-managed.js` reads them; Codex's managed files too, `codex-managed.js`; merged 12-03) |
 | Codex reads the key proxy's token with `/bin/cat` | no `/bin/cat`: `cmd.exe /d /c type`, or node | **left**: before runs ship |
 | Logging in from the panel (`BROWSER=/usr/bin/true`) | off with runs | — |
 | Path rules for Claude Code are `//` + a POSIX path | Windows paths in rules need their own spelling | agents.js explores it; **left** |
@@ -432,8 +432,8 @@ What's given up, plainly:
 - Where the Mac has two layers for commands (the allow-list, and the sandbox under it), Windows would have
   one thing: no commands. That rests on Claude Code honouring `--tools`, which TRIF already relies on
   everywhere (and checks: `tests/agent-tools.test.js`), and on an organization's settings not adding Bash
-  back, which TRIF must check on Windows before a run as it does on a Mac (`claude-managed.js` doesn't
-  read Windows' locations yet).
+  back, which TRIF checks on Windows before a run as it does on a Mac (`claude-managed.js` reads Windows'
+  locations: Program Files, HKLM and HKCU's policy key, the server-managed cache).
 - The registry hole above is real but out of reach: reading it takes running a program inside the fence,
   and the only program there is TRIF's CLI.
 

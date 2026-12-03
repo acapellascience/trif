@@ -29,7 +29,7 @@ const DESCRIPTION_MAX = 200; // (claude.ai's limit for a skill's description)
 
 // The libraries `trif check` reads a mod with, and everything they require (tests/skill.test.js checks the set
 // is closed: a new require() in one of them fails the test until it's added here).
-const LIBS = ['mods', 'rules', 'stylesection', 'powers', 'sandboxlint', 'boxpowers', 'combinations', 'framing', 'pathcheck', 'scope', 'env'];
+const LIBS = ['mods', 'rules', 'stylesection', 'powers', 'sandboxlint', 'boxpowers', 'combinations', 'framing', 'pathcheck', 'scope', 'env', 'psl', 'psl-data'];
 
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 
@@ -126,6 +126,14 @@ function sweepFile() {
     `${body}\nwindow.__trifSweep = sweepPage;\n'sweep ready: await __trifSweep({ selector | text | color })';\n`;
 }
 
+/** extension/sitedata.js's siteDataMismatch, as a plain function (try-boxed.js's checkFilter calls it). */
+function siteDataRule() {
+  const src = read('extension', 'sitedata.js');
+  const at = src.indexOf('export function siteDataMismatch(');
+  if (at === -1) throw new Error('extension/sitedata.js: no "export function siteDataMismatch(" (update skill/build.js)');
+  return `// (TRIF's own site-data rule, extension/sitedata.js, made in by skill/build.js)\n  ${src.slice(at).replace(/^export /, '').trim()}`;
+}
+
 // ---- the whole skill
 
 const banner = (src) => `// Made by skill/build.js from ${src}: don't edit here.\n`;
@@ -142,7 +150,10 @@ function files() {
   for (const lib of LIBS) out.push([`scripts/lib/${lib}.js`, banner(`helper/lib/${lib}.js (TRIF's own, as it is)`) + read('helper', 'lib', `${lib}.js`)]);
   for (const f of fs.readdirSync(path.join(SRC, 'scripts', 'page')).sort()) {
     if (f.endsWith('.template.js')) continue;
-    out.push([`scripts/page/${f}`, fs.readFileSync(path.join(SRC, 'scripts', 'page', f), 'utf8')]);
+    let text = fs.readFileSync(path.join(SRC, 'scripts', 'page', f), 'utf8');
+    // (try-boxed's site-data check is TRIF's own rule, extension/sitedata.js, copied in)
+    if (f === 'try-boxed.js') text = once(text, '  // SITE_DATA_RULE (skill/build.js puts extension/sitedata.js\'s function here)\n', `  ${siteDataRule()}\n`, 'try-boxed.js');
+    out.push([`scripts/page/${f}`, text]);
   }
   out.push(['scripts/page/try-style.js', tryStyleFile()]);
   out.push(['scripts/page/sweep.js', sweepFile()]);

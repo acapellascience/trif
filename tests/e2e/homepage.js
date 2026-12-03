@@ -13,8 +13,9 @@
 //    alone; Escape on the page is the page's (Gravity's), not the panel's;
 //  - then TRIF turned on for the site in the real side panel (Fix): still nothing marks the page, and the
 //    demo and its mods work as before;
-//  - a mod of the visitor's own for timsrobot.com runs, alongside the demo; nothing marks this page or any
-//    other; with the robot off again it stops, and the demo is still there.
+//  - a mod of the visitor's own for timsrobot.com (a file put in sites/: it starts off, and they switch it on in
+//    the panel) runs, alongside the demo; nothing marks this page or any other; with the robot off again it
+//    stops, and the demo is still there.
 // Nothing in your real browsers, profiles or ~/.trif is touched (scratch home, HOME pointed at it).
 
 const fs = require('fs');
@@ -284,7 +285,12 @@ async function main() {
         '// ==WebMod==', '// @name        E2E Mine', '// @description A visitor\'s own mod for TRIF\'s home page',
         `// @match       https://${SITE}/*`, '// @run-at      document-start', '// ==/WebMod==',
         'document.documentElement.dataset.e2eMine = "ran";', ''].join('\n'));
-      await waitFor('the panel to list it', () => d.eval(panelCtx, `async () => !!document.querySelector('li[data-mod="timsrobot.com/e2e-mine"] button.switch[aria-checked="true"]')`), { timeoutMs: 20000 });
+      // A mod from outside the chat starts off, tagged new, until the person switches it on (docs/PROTOCOL.md,
+      // "Mods from outside the chat start off"): as they would, its switch in the side panel.
+      const sw = 'li[data-mod="timsrobot.com/e2e-mine"] button.switch';
+      await waitFor('the panel to list it, off and new', () => d.eval(panelCtx, `async () => document.querySelector('${sw}')?.getAttribute('aria-checked') === 'false' && !!document.querySelector('li[data-mod="timsrobot.com/e2e-mine"] .row-tag')`), { timeoutMs: 20000 });
+      await d.click(panelCtx, sw);
+      await waitFor('its switch on', () => d.eval(panelCtx, `async () => document.querySelector('${sw}')?.getAttribute('aria-checked') === 'true'`), { timeoutMs: 20000 });
       await load('?mods=shooter');
       const s = await state();
       if (s.mine !== 'ran') throw new Error(`the visitor's mod didn't run: ${JSON.stringify(s)}`);

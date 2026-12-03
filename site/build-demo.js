@@ -102,6 +102,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   // (and the pages made from the repo's other files: the privacy policy: build-pages.js)
   const pages = await import('./build-pages.js');
   console.log(pages.writePagesModule() ? `wrote ${path.relative(process.cwd(), pages.OUT)}` : 'pages up to date');
+  // (and /phone's harnesses and mods: build-phone.js)
+  const { writePhoneModule, OUT: PHONE_OUT } = await import('./build-phone.js');
+  console.log(writePhoneModule() ? `wrote ${path.relative(process.cwd(), PHONE_OUT)}` : 'phone files up to date');
   if (process.argv.includes('--stage')) {
     const { stageAssets, STAGE } = await import('./stage-assets.js');
     console.log(`staged ${stageAssets()} files into ${path.relative(process.cwd(), STAGE)}`);

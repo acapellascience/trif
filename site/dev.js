@@ -5,10 +5,12 @@
 // staged by stage-assets.js).
 import http from 'node:http';
 import { writeDemoModule } from './build-demo.js';
+import { writePhoneModule } from './build-phone.js';
 import { localAssets } from './local-assets.js';
 import { MOUNTS } from './stage-assets.js';
 
 if (writeDemoModule()) console.log('bundled site/demo/ into site/src/demo-files.js');
+if (writePhoneModule()) console.log('bundled site/phone/ into site/src/phone-files.js');
 const { default: worker } = await import('./src/index.js');
 
 const port = Number(process.argv[2]) || 8787;

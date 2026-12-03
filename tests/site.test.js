@@ -630,3 +630,37 @@ test('/clip: the iPhone app\'s Home Screen icon page: only a TRIF icon is accept
   assert.strictEqual(js.status, 200);
   assert.doesNotMatch(await js.text(), /fetch\(|XMLHttpRequest|sendBeacon|document\.cookie|localStorage|sessionStorage/);
 });
+
+// ---- the phone app (extension/phoneapp.js PHONE_APP_URL: TestFlight's public link once it exists) ------------
+// (/phone's harnesses, mods, links and files: tests/phone-page.test.js)
+test('the phone app: no link yet, /phone says it is coming and the home page has nothing about it; with one, both', async () => {
+  const [{ default: worker }] = await load();
+  const { PHONE_APP_URL } = await import('../extension/phoneapp.js');
+  const { homePage, phonePage } = await import('../site/src/pages.js');
+  const e = env();
+  const get = async (p) => worker.fetch(new Request(`https://timsrobot.com${p}`), e);
+  for (const p of ['/phone', '/phone/']) assert.equal((await get(p)).status, 200, p);
+  if (PHONE_APP_URL === null) {
+    const home = await (await get('/')).text();
+    assert.doesNotMatch(home, /testflight|href="\/phone"|phone-line/i);
+    assert.doesNotMatch(await (await get('/phone')).text(), /testflight\.apple|Get the beta|link above/i);
+  } else {
+    assert.match(await (await get('/')).text(), /<a href="\/phone">/);
+  }
+  for (const none of [null, 'javascript:alert(1)', 'http://testflight.apple.com/join/x']) {
+    const page = phonePage(none);
+    assert.doesNotMatch(page, /testflight\.apple|Get the beta|link above/i);
+    assert.match(page, /The public beta's link is coming soon\./);
+    assert.doesNotMatch(homePage({ appUrl: none }), /href="\/phone"|testflight/i);
+  }
+  const url = 'https://testflight.apple.com/join/AbCd1234';
+  assert.match(homePage({ appUrl: url }), /<p class="small phone-line">And for your phone: <a href="\/phone">TRIF browser<\/a>, in beta on iPhone\.<\/p>/);
+  const page = phonePage(url);
+  assert.match(page, /<title>TRIF on your phone · TRIF<\/title>/);
+  assert.match(page, new RegExp(`<a class="btn" href="${url}" target="_blank" rel="noopener">Get the beta</a>`));
+  assert.doesNotMatch(page, /coming soon/);
+  // (the code beside it: drawn from the same link, filled squares on white, no script)
+  assert.match(page, /<svg viewBox="0 0 \d+ \d+" role="img" aria-label="The code for the TRIF app" shape-rendering="crispEdges"><rect [^>]*fill="#fff"\/><path d="M[^"]+" fill="#000"\/><\/svg>/);
+  assert.doesNotMatch(page, /<script/);
+  assert.match(page, /@media \(max-width: 720px\), \(pointer: coarse\) \{ \.phone-qr \{ display: none; \} \.add \{ display: inline-block; \} \}/);
+});

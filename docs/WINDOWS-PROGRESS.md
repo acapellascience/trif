@@ -622,11 +622,11 @@ Tim (12-03): "let's merge what we've done into windows". Local only, **never pus
 
 ### Before a Windows release
 
-1. **History before pushing.** `windows` now has the security fixes' unsquashed commits in its history
-   (through windows-security: the review's report and its proofs of holes, deleted from the tree but in the
-   commits). Pushing `windows` publishes them, so: not before 0.4.0 is out, and even then only if Tim wants
-   that history public. Otherwise rebuild the branch first, e.g. a new branch from `origin/windows` with
-   `git merge --squash` of this one (one commit, the same tree).
+1. **History before pushing: done (12-03, Tim: flatten).** The two merges are now one commit, d98463c, whose
+   parents are `origin/windows` and `release-0.4.0`, with the same tree. No commit of windows-security is in
+   `windows`' history, and none of the review's files is in any commit of it. The old history is on the local
+   branch `windows-full-history`: never push it. `windows` itself still waits until 0.4.0 is out (it carries
+   0.4.0's unreleased fixes).
 2. **Tim approves `docs/WINDOWS-STRINGS.md`**. 3c–3f are 0.4.0's settled words now (docs/CODEX-ORG-STRINGS.md
    D1–D4); the rest still waits, README's Windows section among them.
 3. **One full pass in the VM**: the unit tests (steps below), then `docs/WINDOWS.md` "Trying it on a Windows

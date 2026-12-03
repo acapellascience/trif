@@ -13,7 +13,7 @@
 // everything there to the same path on timsrobot.com: older installs open webmods.dev/report#r=… (a
 // browser keeps the # part across the redirect).
 
-import { REPORT, REPORT_JS, WINDOWS, WINDOWS_JS, windowsPage, PRIVACY, SUPPORT, CHROME_INSTALL } from './pages.js';
+import { PHONE, REPORT, phoneFile, REPORT_JS, WINDOWS, WINDOWS_JS, windowsPage, PRIVACY, SUPPORT, CHROME_INSTALL } from './pages.js';
 import { FAVICON_SVG } from './favicon.js';
 import { LIMITS, ReportError, parseReport, parseSignup, reportEmail, signupEmail } from './report.js';
 import { DEMO_FILES, EXTENSION_FILES, homeWith, modScript, pageWith, panelHtml, typeFor } from './demo.js';
@@ -266,6 +266,16 @@ export default {
     if (pathname === '/privacy' || pathname === '/privacy/') return html(pageWith(PRIVACY, searchParams.get('mods')));
     if (pathname === '/support' || pathname === '/support/') return html(pageWith(SUPPORT, searchParams.get('mods')));
     if (pathname === '/chrome' || pathname === '/chrome/') return new Response(null, { status: 302, headers: { Location: CHROME_INSTALL, 'Cache-Control': 'public, max-age=300' } });
+    // The phone app's page: the app's link (extension/phoneapp.js; until there is one, a line saying it's coming) and,
+    // optional, the harnesses and Tim's mods (site/phone/), each file served as a download for the app to take.
+    // /harnesses is the app's own link for its setup line (Harness.swift HarnessWords.setupLink).
+    if (pathname === '/phone' || pathname === '/phone/') return html(PHONE);
+    if (pathname === '/harnesses' || pathname === '/harnesses/') return new Response(null, { status: 302, headers: { Location: '/phone#harnesses', ...SECURITY_HEADERS, ...CACHE } });
+    if (pathname.startsWith('/phone/files/')) {
+      const name = pathname.slice('/phone/files/'.length);
+      const it = phoneFile(name);
+      return it ? respond(it.body, it.type, 200, { ...CACHE, 'Content-Disposition': `attachment; filename="${name}"` }) : notFound();
+    }
     if (pathname === '/clip' || pathname === '/clip/') return html(CLIP, 200, undefined, CLIP_PAGE);
     if (pathname === '/clip.js') return script(CLIP_JS);
     // The icons and the link preview card (pages.js HEAD_TAGS).

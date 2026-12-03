@@ -1,0 +1,72 @@
+{
+  "source": "Tim's phone mods: ~/.trif/sites/phone~<site>/<mod>.js, copied on 2026-11-27 (Tim's pick of 11-27; facebook.com/feedbook.js again on 2026-11-29, Tim's new search button): unchanged, except the trimmed copies below.",
+  "descriptions": "DRAFT: Tim's words, until he approves them",
+  "packages": [
+    {
+      "id": "pink-google",
+      "name": "Pink Google",
+      "description": "Basic Google, no clutter, no sponsors or AI stuff, in hot pink, with unicorn and a DVD logo effect.",
+      "mods": [
+        "pink-google",
+        "pink-ask-bar",
+        "dvd-google-logo",
+        "anya-s-unicorn",
+        "google-search-mod",
+        "hide-google-promos",
+        "hide-trending-searches"
+      ]
+    },
+    {
+      "id": "tims-twitter",
+      "name": "Tim's Twitter",
+      "description": "This is what I made TRIF for: this X has every filter I ever wished for but couldn't get. It turns the slop feed into a feed I like.",
+      "mods": [
+        "newsprint-x",
+        "x-timeline-filters",
+        "x-just-search",
+        "solid-bottom-bar",
+        "no-who-to-follow",
+        "never-get-the-app",
+        "no-open-in-app-pop-up"
+      ]
+    },
+    {
+      "id": "timstube",
+      "name": "Tim'sTube",
+      "description": "No Shorts, no attention-hacking, just a list of videos you want to watch. Also it has picture-in-picture video.",
+      "mods": [
+        "subscriptions-first",
+        "button-feed",
+        "background-play",
+        "collapsing-top-bar",
+        "comment-quick-actions",
+        "no-shorts",
+        "no-playables"
+      ]
+    },
+    {
+      "id": "feedbook",
+      "name": "FeedBook",
+      "description": "Facebook as a feed of your friends, the way you always wish it was.",
+      "mods": [
+        "feedbook",
+        "mod-helper",
+        "filter-ads",
+        "filter-people-you-don-t-follow",
+        "filter-people-you-may-know",
+        "filter-groups",
+        "filter-reels",
+        "filter-ai-content",
+        "filter-dating-notifications",
+        "hide-reels",
+        "hide-stories",
+        "hide-open-app",
+        "marketplace-message-in-messenger"
+      ]
+    }
+  ],
+  "trimmed": {
+    "facebook.com/filter-ads.js": "comments only (Tim 11-27, \"trim and publish\"): the ads quoted from his feed, the place and the dates taken out of the comments; the code unchanged",
+    "facebook.com/filter-groups.js": "comments only (Tim 11-27): the friend named in a comment, and its date, taken out; the code unchanged"
+  }
+}

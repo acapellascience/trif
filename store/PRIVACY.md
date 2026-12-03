@@ -6,9 +6,10 @@ Tim's Robot Internet Fixer (TRIF, called WebMods before version 0.2.0) is a brow
 Chrome, Firefox and Safari) that runs website customizations ("mods") written by **your own coding
 agent** (for example Claude Code or OpenAI Codex) on your own computer, or mods you add yourself. It
 also has a phone app, TRIF browser (in beta), covered in "The TRIF browser app (phone)" below. This
-policy explains what the extension and its helper do with your data. In short, **TRIF collects
-nothing.** The only thing that ever reaches its developer, Tim Blais, is a problem report, and only
-when you fill in the report form and press Send.
+policy explains what the extension, its helper and the phone app do with your data. In short, **TRIF
+collects nothing.** Nothing reaches its developer, Tim Blais, unless you choose to send it: a problem
+report, only when you fill in the report form and press Send, or, from the phone app's beta, feedback
+through TestFlight.
 
 ## Who handles your data
 
@@ -26,7 +27,8 @@ There are three parties:
 The TRIF developer is none of these at run time. There is no TRIF account, analytics, telemetry,
 automatic crash reporting, advertising or tracking of any kind. Neither the extension nor the helper
 sends anything about you, your pages or your mods to the developer or anyone else on its own. Apart
-from your agent's own traffic (below), the only network traffic TRIF causes is:
+from your agent's own traffic (below), the only network traffic TRIF causes on your computer is (the phone
+app's is under "The TRIF browser app (phone)" below):
 
 - **Updates.** The helper checks for a newer TRIF about once a day by downloading a small public file
   from GitHub (`raw.githubusercontent.com`), and downloads the new version from GitHub when you choose to
@@ -129,7 +131,8 @@ in that site's tabs, so review what the agent does on sensitive sites.
 TRIF browser is a web browser for your phone with TRIF built in (iPhone only for now, in beta through Apple's
 TestFlight). It has **no TRIF account, no analytics, no advertising, no tracking and no crash reporting**, and it
 contains no third-party code that collects anything. It comes with no chatbot built in and sends nothing to any AI
-until you set one up and ask. The TRIF developer receives nothing from it except a problem report you choose to send.
+until you set one up and ask. The TRIF developer receives nothing from it except a problem report you choose to send,
+or feedback you send through TestFlight (below).
 
 ### What stays on your phone
 

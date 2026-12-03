@@ -43,7 +43,7 @@ Customize any website with mods written by your coding agent.
 ```
 Tim's Robot Internet Fixer (TRIF) lets you change how any website looks and works by asking your own coding agent. Open TRIF's side panel on a site, say what you want ("hide the trending sidebar", "only show people I follow", "make the text bigger"), and your agent writes a small mod for that site. TRIF runs it every time the site loads, so the change sticks, even when the agent isn't running.
 
-TRIF works with the coding agent you already use and pay for: Claude Code or OpenAI Codex, on your own account, or an open model through Codex (experimental). There's no TRIF account, and TRIF collects nothing.
+TRIF works with the coding agent you already use and pay for: Claude Code or OpenAI Codex, on your own account, or an open model through Codex. There's no TRIF account, and TRIF collects nothing.
 
 FEATURES
 • Chat with your coding agent in a side panel, next to the page you want to change. It looks at the page, writes the mod, reloads the tab and tells you what it checked.

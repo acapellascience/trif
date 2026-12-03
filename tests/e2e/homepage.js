@@ -103,7 +103,8 @@ async function main() {
   await import(pathToFileURL(path.join(REPO, 'site', 'build-demo.js')).href).then((m) => { m.writeDemoModule(); ORDER = m.DEMO_ORDER; });
   const { default: worker } = await import(pathToFileURL(path.join(REPO, 'site', 'src', 'index.js')).href);
   const { localAssets } = await import(pathToFileURL(path.join(REPO, 'site', 'local-assets.js')).href);
-  const siteEnv = { REPORT_TO: 'x@example.com', REPORT_FROM: 'r@example.com', EMAIL: { async send() { return {}; } }, EXTENSION: localAssets(path.join(REPO, 'extension')) };
+  const { MOUNTS } = await import(pathToFileURL(path.join(REPO, 'site', 'stage-assets.js')).href);
+  const siteEnv = { REPORT_TO: 'x@example.com', REPORT_FROM: 'r@example.com', EMAIL: { async send() { return {}; } }, ASSETS: localAssets(MOUNTS) };
   const server = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, async (req, res) => {
     try {
       const response = await worker.fetch(new Request(`https://${SITE}${req.url}`, { method: req.method, headers: req.headers }), siteEnv);

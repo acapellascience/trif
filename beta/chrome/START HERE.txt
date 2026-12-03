@@ -7,7 +7,7 @@ Google, X, Amazon and Instagram, already on; everywhere else it stays off until 
 You need
 - Google Chrome, up to date (Chrome menu > About Google Chrome).
 - Claude Code (https://claude.com/claude-code) or Codex (https://github.com/openai/codex) installed.
-  (Or an open model through Codex, experimental: https://github.com/acapellascience/trif#open-models-experimental)
+  (Or an open model through Codex: https://github.com/acapellascience/trif#open-models)
 - Nothing else: TRIF brings its own copy of Node.js (you don't need to install it).
 
 Already have an earlier beta? (It was called WebMods before version 0.2.0.)

@@ -111,7 +111,7 @@ Avoid asking the agent to work on pages that show information you don't want to 
 provider, such as banking or medical records. The agent only reads pages while it is working on
 something you asked for.
 
-**Open models (experimental).** If you pick "Open model (via Codex)", your agent's requests go to the
+**Open models.** If you pick "Open model (via Codex)", your agent's requests go to the
 model you chose: to **Ollama or LM Studio on your own computer**, in which case nothing leaves your
 computer; or to **OpenRouter** or **another server you name** (a custom URL), with the key you saved
 (kept and sent as above), under that provider's terms.

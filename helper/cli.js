@@ -1384,7 +1384,7 @@ async function agentList(ctx) {
   }
 }
 
-// Open models through Codex (experimental; lib/agents/codex-oss.js): show or change the defaults in
+// Open models through Codex (lib/agents/codex-oss.js): show or change the defaults in
 // config.json `openModel` (written here directly: the helper reads config.json per run), and save or
 // remove the provider's API key in the system keyring (lib/keyring.js). The key is read from stdin or a
 // no-echo prompt, never from the command line (any same-user process can list arguments).

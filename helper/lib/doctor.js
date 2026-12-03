@@ -515,7 +515,7 @@ async function doctor(opts = {}) {
     else if (st?.loggedIn === false && a.id !== listed.default && defaultReady) add('info', `${a.name} isn't logged in (only needed if you pick it in the side panel)`, adapter.loginFix);
     else if (st?.loggedIn === false) add('warn', `${a.name} isn't logged in, so the side panel can't use it`, adapter.loginFix);
   }
-  // Open models through Codex (experimental, agents/codex-oss.js): set up in config.json `openModel`?
+  // Open models through Codex (agents/codex-oss.js): set up in config.json `openModel`?
   const oss = listed.agents.find((a) => a.id === 'codex-oss');
   if (oss && !oss.available && ws.config.openModel) add('warn', 'Open model: set up, but it runs through Codex, which isn\'t available', agents.getAdapter('codex-oss').missing);
   else if (oss && oss.available) for (const c of await agents.getAdapter('codex-oss').doctorChecks(ws, { codexVersion: oss.version })) add(c.status, c.title, c.fix);

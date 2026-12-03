@@ -209,7 +209,7 @@ export function homePage({ head = '', tail = '' } = {}) {
       <li><b>A Mac</b> (Linux works too; not Windows yet)</li>
       <li><b>Chrome</b> 138 or newer, or <b>Firefox</b></li>
       <li><b>Node</b> 18 or newer</li>
-      <li><b>A coding agent:</b> Claude Code or Codex, on your own account, or an open model (experimental)</li>
+      <li><b>A coding agent:</b> Claude Code or Codex, on your own account, or an open model</li>
     </ul>
   </div>
   <div>

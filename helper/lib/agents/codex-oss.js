@@ -1,5 +1,5 @@
 'use strict';
-// Open models through Codex (experimental): the codex adapter's run, its permission profile and its event
+// Open models through Codex: the codex adapter's run, its permission profile and its event
 // parsing, but the model comes from a local server (Ollama, LM Studio) or a hosted OpenAI-compatible
 // provider (OpenRouter, or any base URL) instead of OpenAI.
 //
@@ -300,7 +300,7 @@ const adapter = {
   name: 'Open model (via Codex)',
   binary: 'codex',
   systemPrompt: false,
-  experimental: true,
+  experimental: true, // (means only: never the default agent, agents/index.js; not a label anyone sees)
   note: '',
   missing: 'Open models run through Codex, which isn\'t installed or can\'t be found. Install it (brew install codex), ' +
     'then run `trif setup` in the same terminal so the helper finds it. (No OpenAI account needed for open models.)',
@@ -442,7 +442,7 @@ adapter.doctorChecks = async function doctorChecks(ws, { codexVersion, env = pro
   const out = [];
   const add = (status, title, fix) => out.push(fix ? { status, title, fix } : { status, title });
   const stored = ws.config && ws.config.openModel;
-  if (!stored) { add('info', 'Open model (via Codex, experimental): not set up (optional; see README "Open models")'); return out; }
+  if (!stored) { add('info', 'Open model (via Codex): not set up (optional; see README "Open models")'); return out; }
   const om = resolve(stored);
   const label = `Open model: ${PROVIDERS[om.provider].label}${om.model ? `, ${om.model}` : ''}`;
   if (om.error) { add('warn', `${label}: ${om.error}`); return out; }

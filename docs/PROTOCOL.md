@@ -1578,11 +1578,12 @@ The user's standing instructions (`instructions.md`) reach claude through the wo
   notarized, so macOS may show an "rg Not Opened" dialog during runs: harmless (click Done), or clear it
   with `xattr -d com.apple.quarantine <codex dir>/codex-path/rg`.
 
-- **codex-oss**, "Open model (via Codex)", experimental: the codex adapter (same binary, flags,
+- **codex-oss**, "Open model (via Codex)": the codex adapter (same binary, flags,
   permission profile and event parsing) with the model from somewhere else. See "Open models" below.
-  Never the default agent (`agent.list` marks it `experimental: true`).
+  Never the default agent (`agent.list` marks it `experimental: true`, a flag that means only that:
+  open models aren't labelled experimental anywhere people see).
 
-### Open models (`codex-oss`, experimental)
+### Open models (`codex-oss`)
 
 `helper/lib/agents/codex-oss.js`. Codex 0.166 talks to any server speaking OpenAI's **Responses API**
 (`wire_api = "responses"`; the chat-completions wire API is gone from Codex). Ollama, LM Studio and

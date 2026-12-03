@@ -2062,7 +2062,7 @@ async function badgeFor(tab) {
   } catch { /* the tab went */ }
 }
 
-// (awaiting Tim: docs/CLICKJACK-STRINGS.md)
+// (approved 11-23: docs/CLICKJACK-STRINGS.md)
 const clickjackText = (name) => `TRIF stopped a click: ${name} had hidden what you clicked, so you couldn't see what it was. The page didn't get the click. If you didn't expect this, turn ${name} off.`;
 const breakText = (name, site, quiet, page) => (quiet ? `${name} may be broken on ${pageLabel(site, page)}: nothing it looks for is on the page any more. Want me to fix it?` : `${name} has a new error on ${site}. Want me to fix it?`);
 // (the page a "may be broken" flag is for, short: the site and the address's path, "youtube.com/watch"; the

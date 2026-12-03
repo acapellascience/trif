@@ -1,10 +1,10 @@
 # Chrome Web Store: strings (branch store)
 
-Every string people see that this branch adds or changes, exact, old → new. **Awaiting Tim** (2026-11-15).
+Every string people see that this branch adds or changes, exact, old → new. Listed for Tim 2026-11-15; all settled 12-02.
 They're in the code meanwhile. **Settled 12-02 (functional, Claude; Tim delegated 12-02):** the side panel's,
 the terminal's (setup's steps and wait line, `trif update`), the README's and timsrobot.com's strings below,
-checked against the code: as built, but for two changes marked "changed 12-02" (README step 1, /support). Still
-Tim's: the listing's Summary and Description (and the 0.4.0 listing lines) and the privacy policy. Agent-only text (code comments, test names, `trif doctor`'s internal wording
+checked against the code: as built, but for two changes marked "changed 12-02" (README step 1, /support). The
+listing (Summary, Description and its 0.4.0 lines) and the privacy policy: settled 12-02 too (Tim approved the Description). Agent-only text (code comments, test names, `trif doctor`'s internal wording
 for agents) isn't listed; doctor's and setup's lines are, since people read them in a terminal.
 
 ## How it works (decisions to check)
@@ -128,10 +128,10 @@ All of `CHROMEWEBSTORE.md`'s Description, single purpose, permission justificati
 (new, for 0.3.x), in the old listing's voice. The images in `store/images/` (made-up site "The Daily Example",
 a sample chat).
 
-## 0.4.0 (merged into release-0.4.0, 2026-12-02): the listing's facts brought up to 0.4.0, DRAFT
+## 0.4.0 (merged into release-0.4.0, 2026-12-02): the listing's facts brought up to 0.4.0, settled 12-02
 
 The store work now ships in 0.4.0 (there's no store 0.3.1). These `CHROMEWEBSTORE.md` changes are facts 0.4.0
-changed, but they change what the listing says, so they wait for Tim. Old → new.
+changed, but they change what the listing says, so they went to Tim: settled 12-02 (Tim approved the Description). Old → new.
 
 Description:
 
@@ -142,7 +142,7 @@ Description:
 | PRIVACY | The extension talks only to the helper on your own computer. | The extension talks only to the helper on your own computer, and, for a boxed mod you allowed to load data, to the addresses that mod lists. |
 | PRIVACY | The helper checks GitHub once a day for TRIF updates. | The helper checks GitHub once a day for TRIF updates and fixes to Tim's mods. **If you pair a phone, the helper talks to it over your local network, encrypted. The microphone button uses Chrome's own speech recognition.** |
 | PERMISSIONS, "Block content on any page" | only blocking, never reading. A tab your agent ran code in… | never reading. A tab your agent ran code in can't post, send or save as you until it reloads. **In phone view, the sites in that tab are told it's a phone, so they show their phone pages.** |
-| Last line | New in 0.3: three kinds of mods (style, boxed, free); … export and import. | New in 0.4: TRIF on your phone (an iPhone app in beta) and sync with phone; phone view, to make a site's phone mods on your computer; no Node.js needed to install; a better chat box (paste screenshots and files, talk instead of typing, send more while your agent works); edit a mod's code in the panel. (From the CHANGELOG's 0.4.0 summary, itself awaiting Tim.) |
+| Last line | New in 0.3: three kinds of mods (style, boxed, free); … export and import. | New in 0.4: TRIF on your phone (an iPhone app in beta) and sync with phone; phone view, to make a site's phone mods on your computer; no Node.js needed to install; a better chat box (paste screenshots and files, talk instead of typing, send more while your agent works); edit a mod's code in the panel. (From the CHANGELOG's 0.4.0 summary, approved by Tim 12-02.) |
 
 Reviewer-only fields (the reviewer reads them; changed because 0.4.0's code changed):
 
@@ -155,10 +155,10 @@ Reviewer-only fields (the reviewer reads them; changed because 0.4.0's code chan
 | Data usage, Personal communications (why) | adds dictation and pasted files |
 | Test instructions | opening line drops "Node.js 18 or newer"; step 1 gives `curl -fsSL https://timsrobot.com/install.sh \| sh` first, `npx timsrobot setup` as the Node way |
 
-## Privacy policy for 0.4.0, DRAFT
+## Privacy policy for 0.4.0, settled 12-02
 
 `store/PRIVACY.md` (timsrobot.com/privacy) was right for 0.3.1 and the phone app; these are the changes desktop
-0.4.0 needs, committed on release-0.4.0 and waiting for Tim (policy words are his). The date stays December 2,
+0.4.0 needs, committed on release-0.4.0, settled 12-02. The date stays December 2,
 2026. Old → new; "…" is text that didn't change.
 
 | Where | Old | New |
@@ -174,6 +174,9 @@ Reviewer-only fields (the reviewer reads them; changed because 0.4.0's code chan
 | Table, **Your chat messages** | Your messages go through the helper to your agent. | Your messages, with what was in view and the files you attached (above), go through the helper to your agent. |
 | Your coding agent, the prompt-injection paragraph (after "…its commands get no network access.") | (none) | If your organization's settings for your agent would loosen those walls, TRIF stops the run and says so, and it goes on without them only if you choose to. |
 | Sharing and sale | …your AI provider, when you send a request through your own agent; and, in the phone app,… | …your AI provider, when you send a request through your own agent; your browser's speech service, when you use the side panel's microphone; and, in the phone app,… |
+| Opening paragraph (12-02, at the merge with main) | This policy explains what the extension and its helper do with your data. … The only thing that ever reaches its developer, Tim Blais, is a problem report, and only when you fill in the report form and press Send. | This policy explains what the extension, its helper and the phone app do with your data. … Nothing reaches its developer, Tim Blais, unless you choose to send it: a problem report, only when you fill in the report form and press Send, or, from the phone app's beta, feedback through TestFlight. |
+| Network traffic, the list's first line (12-02) | …the only network traffic TRIF causes is: | …the only network traffic TRIF causes on your computer is (the phone app's is under "The TRIF browser app (phone)" below): |
+| The TRIF browser app (phone), first paragraph (12-02) | The TRIF developer receives nothing from it except a problem report you choose to send. | The TRIF developer receives nothing from it except a problem report you choose to send, or feedback you send through TestFlight (below). |
 
 Checked and left as they are: "TRIF collects nothing"; nothing sent "on its own"; no sync or remote storage
 (storage.session is the browser's memory); Robotless mode (no message box, so no microphone); screenshots'

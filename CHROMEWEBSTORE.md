@@ -7,8 +7,8 @@
 > dashboard's order. `store/REVIEW_RISKS.md` is the reasoning behind the answers (what review may object to,
 > and what to do if it does); `store/PRIVACY.md` is the privacy policy (published at
 > https://timsrobot.com/privacy from that file); `store/images/` has the screenshots and promo tile.
-> Words people see here are Tim's to approve: docs/STORE-STRINGS.md lists them, old → new. **DRAFT** marks what
-> changed for 0.4.0 and still waits for Tim (STORE-STRINGS.md "0.4.0").
+> Words people see here are Tim's to approve: docs/STORE-STRINGS.md lists them, old → new. What changed for 0.4.0
+> is marked "settled 12-02" (STORE-STRINGS.md "0.4.0").
 
 The package: `node scripts/build-extension.js` writes `dist/trif-extension-<version>.zip` (no `key`, so the
 store gives it its own ID). The release's `trif-chrome-<version>.zip` is the same and also fine to upload.
@@ -36,7 +36,7 @@ Customize any website with mods written by your coding agent.
 
 **Description** (plain text: the store strips markdown)
 
-> **DRAFT (0.4.0), awaiting Tim:** in WHAT YOU NEED the helper line, HOW TO USE step 1, three sentences added to
+> **0.4.0, settled 12-02 (Tim approved the description):** in WHAT YOU NEED the helper line, HOW TO USE step 1, three sentences added to
 > PRIVACY, the "Block content on any page" line in PERMISSIONS, and the last line ("New in 0.4…"). The rest is
 > the 0.3.x text, still true of 0.4.0. (Old → new: docs/STORE-STRINGS.md "0.4.0".)
 
@@ -119,7 +119,7 @@ TRIF runs site customizations ("mods") that the user's own coding agent writes o
 ### Permission justifications
 
 One field per permission, every one in `extension/manifest.json` (0.4.0's nine: the same as 0.3.x; the manifest's new
-`commands` entry, TRIF's keyboard shortcut, isn't a permission). **DRAFT (0.4.0)**: the nativeMessaging,
+`commands` entry, TRIF's keyboard shortcut, isn't a permission). **0.4.0, settled 12-02**: the nativeMessaging,
 activeTab and declarativeNetRequest fields changed to say what 0.4.0 does (old → new: docs/STORE-STRINGS.md).
 
 **userScripts**
@@ -176,7 +176,7 @@ TRIF requests no website access at install. Users write mods for websites they c
 
 **Are you using remote code?** **No, I am not using remote code.**
 
-Justification (the dashboard asks for one only with Yes; keep it for a reviewer's question). **DRAFT (0.4.0)**:
+Justification (the dashboard asks for one only with Yes; keep it for a reviewer's question). **0.4.0, settled 12-02**:
 its first paragraph (boxed mods' data loads) and the last one's sentence on fixes to Tim's mods are new.
 
 ```
@@ -255,7 +255,7 @@ TRIF needs a small helper program on the computer (macOS or Linux). Without it t
 Nothing is sent to the developer; the extension talks only to the helper. Privacy policy: https://timsrobot.com/privacy
 ```
 
-(**DRAFT (0.4.0):** the opening line and step 1 now give the no-Node installer first.)
+(**0.4.0, settled 12-02:** the opening line and step 1 now give the no-Node installer first.)
 
 Before submitting, run steps 1 to 6 yourself on a clean Chrome profile with the **store build** (see
 REVIEW_RISKS "Before submitting"); `trif check example.com/green` checks the example mod parses.

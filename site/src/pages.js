@@ -436,7 +436,7 @@ ${DOC_NAV}
 // v=2 package link), a code of /phone#<package> on a computer, a .zip of its files, and inside, folded, each mod with
 // its own link and file.
 //
-// DRAFT (Tim's words, marked "DRAFT" where they are): the packages' descriptions (packages.json) and the Tim's mods
+// Tim's words, settled 12-02: the packages' descriptions (packages.json) and the Tim's mods
 // line. The empty line and the line while there's no link yet: settled 12-02 (functional, Claude; Tim delegated), as
 // is "Harness your chatbot into a TRIFbot." here (the app's line, as a sentence).
 // The rest (how to, labels, buttons) is functional copy; the lead, the beta lines and "With your computer" are the
@@ -517,7 +517,7 @@ function phonePackage(p, mods) {
 <article class="item pack" id="${p.id}">
   <h4>${esc(p.name)}</h4>
   <p class="for">For <b>${esc(p.site)}</b> · ${n} mod${n === 1 ? '' : 's'}</p>
-  <!-- DRAFT (Tim's words): site/phone/packages.json -->
+  <!-- Tim's words (12-02): site/phone/packages.json -->
   <p class="desc">${esc(p.description)}</p>
   <div class="act">
     <a class="btn add" href="${esc(p.link)}">Add all to TRIF</a>
@@ -569,7 +569,7 @@ export function phonePage(appUrl = PHONE_APP_URL, { harnesses = PHONE_HARNESSES,
 <div class="items">${harnesses.map(phoneItem).join('')}
 </div>
 <h3 id="mods">Tim's mods</h3>
-${mods.length ? `<!-- DRAFT (Tim's words) -->
+${mods.length ? `<!-- Tim's words (12-02) -->
 <p>The mods Tim made for his own phone, one package for each site. Add a whole package, or open it and pick.</p>
 <div class="items">${packages.map((p) => phonePackage(p, mods)).join('')}${loose.map(phoneItem).join('')}
 </div>` : `<p class="empty">None here yet: Tim is picking which of his mods to share.</p>`}

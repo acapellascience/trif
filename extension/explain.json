@@ -317,7 +317,7 @@
         "The browser's access to each site it loads from is the usual per-site one: asked for when the user allows the mod (and from the row's \"needs access\" tag). Safari: the mod waits (no Allow); the phone apps don't have it yet.",
         "Page-wide: refused while another boxed mod has a read power this one doesn't (it could choose what to load by what the other read)."
       ],
-      "approved": "draft for Tim, 2026-11-21: docs/LOAD-POWER-STRINGS.md"
+      "approved": "2026-11-23 (Claude, delegated by Tim; settled 12-02): docs/LOAD-POWER-STRINGS.md"
     },
     {
       "group": "powers",
@@ -813,7 +813,7 @@
       "drafted": [
         "label"
       ],
-      "approved": "draft for Tim, 2026-11-21: docs/LOAD-POWER-STRINGS.md"
+      "approved": "2026-11-23 (Claude, delegated by Tim; settled 12-02): docs/LOAD-POWER-STRINGS.md"
     },
     {
       "group": "warnings",

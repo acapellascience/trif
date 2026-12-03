@@ -558,7 +558,7 @@ function breakCard(li, m) {
   li.append(acts);
 }
 
-// (the strings: docs/CLICKJACK-STRINGS.md, awaiting Tim)
+// (the strings: docs/CLICKJACK-STRINGS.md, approved 11-23)
 function clickjackCard(li, m) {
   li.classList.add('break-card');
   const acts = el('div', 'break-actions');

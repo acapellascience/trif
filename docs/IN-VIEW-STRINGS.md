@@ -2,7 +2,7 @@
 
 **Approved 11-23 (functional copy, Tim delegated)**: the panel's strings below; the note's second line ("TRIF wrote this note…") approved by Tim, 11-23.
 
-**Drafts: not yet approved by Tim.** The words people see in the side panel are below; the words only the agent
+The words people see in the side panel are below; the words only the agent
 reads (the note itself) are Claude's call, and are listed after them for reference.
 
 ## How it works (decisions to check)

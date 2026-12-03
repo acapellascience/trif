@@ -268,7 +268,7 @@ Only enable free mods that you trust.
 
 ### load
 
-`powers/load`, approved draft for Tim, 2026-11-21: docs/LOAD-POWER-STRINGS.md
+`powers/load`, approved 2026-11-23 (Claude, delegated by Tim; settled 12-02): docs/LOAD-POWER-STRINGS.md
 
 - **Label**: load
 - **Line**: It can load data from {addresses}, without your cookies. It can't put what's on this page into them, only choose which of them it loads, and when.
@@ -688,7 +688,7 @@ Only enable free mods that you trust.
 
 ### Reads into addresses
 
-`warnings/read-into-address`, approved draft for Tim, 2026-11-21: docs/LOAD-POWER-STRINGS.md
+`warnings/read-into-address`, approved 2026-11-23 (Claude, delegated by Tim; settled 12-02): docs/LOAD-POWER-STRINGS.md
 
 - **Label** (drafted): Reads into addresses
 - **Line**: Together, it could put what it reads into an address it loads.

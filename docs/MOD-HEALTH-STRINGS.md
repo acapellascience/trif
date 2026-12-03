@@ -63,7 +63,7 @@ fix prompt's last line and the Settings sentence for When a mod breaks, approved
 
 - **{Mod name} has a new error on {site}. Want me to fix it?**
 - **{Mod name} may be broken on {page}: nothing it looks for is on the page any more. Want me to fix it?**
-  (DRAFT 11-20, awaiting Tim: was **on {site}**.) {page}: the site and the address's path, **youtube.com/watch**;
+  (Approved 11-23, above: was **on {site}**.) {page}: the site and the address's path, **youtube.com/watch**;
   the site alone for its home page (**youtube.com**); a path over 40 characters cut, with **…**. The other
   strings with {site} (the new-error card, after a fix, Fix it automatically's line) are unchanged.
 - After a fix: **{Mod name}'s fix has a new error on {site}. Undo the fix, or want me to try again?** ·

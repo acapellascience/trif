@@ -108,9 +108,9 @@ Only break runs (stop message):
 - **At work:** if your company's Codex or Claude Code settings won't let TRIF use its sandbox, TRIF asks
   before going on without it.
 
-## DRAFT (0.4.0, 11-27): settings TRIF can't see into, and a check that fails
+## 0.4.0 (11-27, settled 12-02): settings TRIF can't see into, and a check that fails
 
-**Status: DRAFT** (functional copy, written by Claude; not in docs/0.4.0-WORDS-TO-APPROVE.md). D1–D4 are
+**Status: settled 12-02** (functional copy, written by Claude; not in docs/0.4.0-WORDS-TO-APPROVE.md). D1–D4 are
 windows-security's drafts 3c–3f (docs/WINDOWS-STRINGS.md on that branch), word for word, with the Mac's
 paths. They show when an organization's settings are ones TRIF can't check: a Claude Code `policyHelper` (a
 program whose output becomes the policy), or Codex's managed files and MDM keys on the computer (TOML, which

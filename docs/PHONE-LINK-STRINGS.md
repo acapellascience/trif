@@ -37,7 +37,7 @@ approved, then can move into extension/explain.json so that `trif explain` knows
 | Connect a phone fails: no port could be opened | This computer couldn't open a port for the phone to reach. | round 8 (draft; the helper's words, as a sentence) |
 | Connect a phone fails: the computer's name makes the code's text longer than the code holds (about 270 bytes; a name of some 30 emoji) | This computer's name is too long for the code. Shorten it in System Settings, then try again. | new in round 9 (draft); the pairing window is closed again. Since round 11 the helper cuts a long name in the code (whole characters, then "…"), so this line is a backstop the user shouldn't meet: Tim may drop it |
 
-## Desktop and docs: getting the phone app (11-24, DRAFTS for Tim)
+## Desktop and docs: getting the phone app (11-24; settled 12-02)
 
 Where someone without the app learns where to get it. The link is TestFlight's public link for the TRIF browser
 app's beta, kept in **one constant, `PHONE_APP_URL` in extension/phoneapp.js**, `null` until the link exists. While

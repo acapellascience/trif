@@ -76,7 +76,9 @@ test('the phone view: the site sees an iPhone in that tab only, and Back to desk
       assert.equal(g.result.value, true);
       await waitFor('the phone\'s width again, with the panel', async () => (await pageW()) === W, 15000);
     } else console.log(`# sidePanel.close: ${closed}`);
-    const st = await waitFor('the phone page marked, its width as measured last', async () => { const x = await ask({ type: 'phone.state', tabId: phoneTab }); return x.page?.marked && x.width === W && x; });
+    // (and the side panel there: the page narrows as the reopened side panel is laid out, but the background
+    // counts it only once its page has loaded and said so, a moment later on a busy runner: CI, panel false)
+    const st = await waitFor('the phone page marked, its width as measured last, the side panel there', async () => { const x = await ask({ type: 'phone.state', tabId: phoneTab }); return x.page?.marked && x.width === W && x.panel && x; });
     assert.deepEqual([st.phone, st.device, st.window, st.route, st.width, st.panel, st.rules, st.script, st.page.marked], [true, 'iPhone', opened.window, 'window', W, true, 2, true, true], 'what the panel logs');
     const win = await E((id) => chrome.windows.get(id, { populate: true }).then((w) => ({ type: w.type, tabs: w.tabs.map((t) => t.id) })), opened.window);
     assert.deepEqual(win, { type: 'normal', tabs: [phoneTab] }, 'the tab itself moved into an ordinary window of its own');

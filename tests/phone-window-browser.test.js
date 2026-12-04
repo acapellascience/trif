@@ -246,6 +246,9 @@ test('the phone view from a window with only that tab: the window becomes the ph
     const before = await h.E((id) => chrome.windows.get(id).then((w) => ({ left: w.left, top: w.top, width: w.width, height: w.height })), homeWin);
     const desk = await P.nextPanel(() => P.toolbar(pages.url('/detect')));
     await waitFor('the panel on the page', () => desk.ev('!document.getElementById("phone-btn").hidden'));
+    // (its first frame with the site: the recorder looks once a frame, so right after the button shows it can
+    // still be a frame behind: CI, "Cannot read properties of undefined (reading 'phone')")
+    await waitFor('the panel drew the site', async () => siteFrames(await desk.frames(), '127.0.0.1').first);
     const firstDesk = siteFrames(await desk.frames(), '127.0.0.1');
     assert.equal(firstDesk.first.phone, false, 'a desktop tab: the desktop view');
     // Switch to phone view: the 📱 button and the menu's item, trusted clicks

@@ -70,7 +70,7 @@ merged to main; it imports the same constant, so nothing shows there either whil
 | Home page, under "Free and open source. In beta, for Mac." (the main line: two options; A in the patch) | **A:** And for your phone: **TRIF browser**, in beta on iPhone. · **B:** New: **TRIF on your phone** (iPhone beta) | the bold part links to /phone |
 | /phone, the tab's title | TRIF on your phone · TRIF | |
 | /phone, the heading | TRIF on your phone | |
-| /phone, the line under it | TRIF browser is a full web browser for your phone with TRIF built in: tap the robot and fix the site you're on. | |
+| /phone, the line under it | TRIF is a full web browser for your phone: tap the robot and fix the site you're on. | |
 | /phone, the button | Get the beta | opens TestFlight's link; on a computer, the code beside it |
 | /phone, beside the code (computer only) | On your computer? Scan this with your iPhone's camera. | the code is drawn by the page from the same link; hidden on a phone |
 | /phone, under the button | Free, through Apple's TestFlight app. iPhone only for now. | |

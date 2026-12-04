@@ -6,7 +6,7 @@
 // >>> read it from here. tests/phone-app-link.test.js checks its shape, and that no doc names another link.
 //
 // Its own module, with no imports, so the site's Worker can import it without the extension's code.
-export const PHONE_APP_URL = null;
+export const PHONE_APP_URL = 'https://testflight.apple.com/join/Gk1ZDe3s';
 
 /** `url` if it is a link TRIF may show for the app (https, no spaces or quotes), else null. */
 export function phoneAppLink(url = PHONE_APP_URL) {

@@ -1,11 +1,11 @@
 {
-  "version": "0.3.1",
-  "published": "2026-11-19",
-  "signed": "2026-11-19T00:01:43.126Z",
-  "notes": "- **Style mods make every replacement**, not just the first one.\n- **Your agent stops what it hides**: something that keeps playing or loading, like a live preview, is stopped instead of left running out of sight.\n- **Mods without semicolons** no longer wait for your OK as code TRIF can't check.\n- **Claude Code runs on Opus** when you haven't picked a model, and the panel says \"Opus (default)\".\n- **A paused tab works after your agent reloads it**: the site's own requests go through again.\n\n[All of what's new in 0.3.1](https://github.com/acapellascience/trif/releases/tag/v0.3.1)",
+  "version": "0.4.0",
+  "published": "2026-12-04",
+  "signed": "2026-12-04T10:22:02.836Z",
+  "notes": "- **TRIF on your phone.** The TRIF browser app is in beta on TestFlight (iPhone for now). Sync with phone keeps your mods in step both ways.\n- **Phone view**: make a site's phone mods on your computer, at a phone's width beside the panel.\n- **No Node.js needed.** `curl -fsSL https://timsrobot.com/install.sh | sh` installs TRIF with its own copy.\n- **A better chat box**: paste screenshots and files, talk instead of typing, and send more while your agent works.\n- **Edit a mod's code in the panel.** TRIF checks it before saving; an edit that lets the mod do more waits for your OK.\n\n[All of what's new in 0.4.0](https://github.com/acapellascience/trif/releases/tag/v0.4.0)",
   "package": {
-    "url": "https://github.com/acapellascience/trif/releases/download/v0.3.1/timsrobot-0.3.1.tgz",
-    "sha256": "4a9442f59732fce1481d91224dea1b0f558d11c7472d2f8ba3298c0994625fac",
-    "size": 2552419
+    "url": "https://github.com/acapellascience/trif/releases/download/v0.4.0/timsrobot-0.4.0.tgz",
+    "sha256": "9b6dfd9827ce9680a1a416b5051f0b882bfd5605c012ad5daf6bc175259bfbfe",
+    "size": 2922544
   }
 }

@@ -51,6 +51,11 @@
           "version": "0.3.1",
           "update_link": "https://github.com/acapellascience/trif/releases/download/v0.3.1/trif-firefox-0.3.1.xpi",
           "update_hash": "sha256:2d39d195190d1af8f5280bbbdcefcd420ed2c9c89755e4712a8ce9e8fcad7cd8"
+        },
+        {
+          "version": "0.4.0",
+          "update_link": "https://github.com/acapellascience/trif/releases/download/v0.4.0/trif-firefox-0.4.0.xpi",
+          "update_hash": "sha256:1dadebccedb24a37bde92f2c1c5ded473104eed124fe314169167299efa53e6a"
         }
       ]
     }

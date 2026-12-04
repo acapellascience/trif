@@ -246,6 +246,10 @@ function describeMigration(m) {
 //   in both, identical files     the workspace's copy removed
 //   in both, config.json         the private one wins; the workspace's kept in from-workspace-<stamp>/
 //   in both, logs, safari-token  the private one wins; the workspace's removed (a log, a random key)
+// The first time it runs for a workspace it marks the private folder (paths.js PRIVATE_MARK), and from then on a
+// config.json found in the workspace is never taken in as the settings, even when the private folder has none
+// (an install that changed no setting): it's kept aside in from-workspace-<stamp>/ like the one that lost. The
+// workspace is where things other than the helper write.
 // Also: an old-webmods-<date>/ folder (migrateHome's leftovers) can hold an old config.json, runs/…:
 // those move to <private>/old-webmods-<date>/.
 
@@ -310,9 +314,18 @@ function privateLeftovers(home) {
 function migratePrivate(home, { privateDir = P.privateDir(home), now = new Date() } = {}) {
   const r = { moved: [], kept: [], removed: [], notes: [], errors: [] };
   const homeSt = (() => { try { return fs.statSync(home); } catch { return null; } })();
-  if (!homeSt || !homeSt.isDirectory() || !privateLeftovers(home).length) return r;
+  if (!homeSt || !homeSt.isDirectory()) return r;
   const { isInside } = require('./pathcheck');
-  if (isInside(privateDir, home, { orEqual: true })) { r.errors.push(`the private folder ${privateDir} is inside the workspace ${home}; nothing moved`); return r; }
+  const inside = isInside(privateDir, home, { orEqual: true });
+  // (whether the private folder was already this workspace's before this call, and the mark that it is now)
+  const markFile = path.join(privateDir, P.PRIVATE_MARK);
+  const settled = !inside && !!lstat(markFile);
+  const mark = () => {
+    if (settled || inside) return;
+    try { fs.mkdirSync(privateDir, { recursive: true, mode: 0o700 }); fs.writeFileSync(markFile, `${now.toISOString()}\n`, { flag: 'wx', mode: 0o600 }); } catch { /* there already, or no private folder to mark: the next call tries again */ }
+  };
+  if (!privateLeftovers(home).length) { mark(); return r; }
+  if (inside) { r.errors.push(`the private folder ${privateDir} is inside the workspace ${home}; nothing moved`); return r; }
   try { fs.mkdirSync(privateDir, { recursive: true, mode: 0o700 }); } catch (e) { r.errors.push(`couldn't make ${privateDir}: ${e.message}`); return r; }
   const keepDir = path.join(privateDir, `from-workspace-${stamp(now)}`);
   const keep = (src, rel) => {
@@ -321,10 +334,13 @@ function migratePrivate(home, { privateDir = P.privateDir(home), now = new Date(
     moveItem(src, dest);
     r.kept.push(dest);
   };
+  let aside = null;
   const one = (from, to, name, keepRel) => {
     const s = lstat(from);
     if (!s) return;
     const d = lstat(to);
+    // (settings found in the workspace after the private folder became its home: nobody's, kept aside)
+    if (!d && settled && name === 'config.json' && keepRel === name) { keep(from, keepRel); aside = r.kept[r.kept.length - 1]; return; }
     if (!d) { moveItem(from, to); r.moved.push(path.relative(home, from)); return; }
     if (s.isDirectory() && d.isDirectory()) {
       const kept = [];
@@ -359,7 +375,10 @@ function migratePrivate(home, { privateDir = P.privateDir(home), now = new Date(
     }
   }
   if (r.moved.length || r.removed.length) r.notes.push(`moved TRIF's private files (${[...r.moved, ...r.removed].join(', ')}) out of ${home} into ${privateDir}, where agent runs can't read them`);
-  if (r.kept.length) r.notes.push(`both places had ${r.kept.length === 1 ? 'a copy' : 'copies'}: kept the private folder's; the workspace's ${r.kept.length === 1 ? 'is' : 'are'} in ${keepDir}`);
+  const both = r.kept.filter((k) => k !== aside);
+  if (both.length) r.notes.push(`both places had ${both.length === 1 ? 'a copy' : 'copies'}: kept the private folder's; the workspace's ${both.length === 1 ? 'is' : 'are'} in ${keepDir}`);
+  if (aside) r.notes.push(`a config.json found in ${home} was not used: TRIF's settings are kept in ${privateDir}. It is in ${keepDir}`);
+  mark();
   return r;
 }
 

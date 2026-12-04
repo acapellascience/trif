@@ -20,7 +20,7 @@ const trash = require('./lib/trash');
 const shipped = require('./lib/preinstalled');
 
 // Inside a side-panel agent run (the helper set TRIF_RUN_TOKEN) these are the user's alone.
-const NOT_IN_RUNS = new Set(['setup', 'agent', 'approve', 'reject', 'mod-update', 'undo', 'reveal', 'export', 'import', 'add']);
+const NOT_IN_RUNS = new Set(['setup', 'uninstall', 'agent', 'approve', 'reject', 'mod-update', 'undo', 'reveal', 'export', 'import', 'add']);
 
 // Output piped into something that stops reading early (`trif tabs | head -1`) isn't an error.
 process.stdout.on('error', (e) => { if (e.code === 'EPIPE') process.exit(0); throw e; });
@@ -28,8 +28,8 @@ process.stdout.on('error', (e) => { if (e.code === 'EPIPE') process.exit(0); thr
 const VALUE_FLAGS = new Set(['--tab', '--url', '-o', '--out', '--output', '--filter', '--limit', '-f', '--file',
   '--browser', '--home', '--native-dir', '--bin-dir', '--timeout', '--agent', '--session', '--model', '--site', '--auto',
   '--provider', '--base-url', '--key-env', '--selector', '--color', '--text', '--tolerance', '--to']);
-const BOOL_FLAGS = new Set(['--json', '--hard', '--help', '-h', '--force', '--page', '--box', '--rules', '--sandboxed', '--style', '--boxed', '--no-link', '--examples', '--no-examples', '--copy', '--link', '--install', '--open',
-  '--use-new', '--keep', '--merged', '--set-key', '--remove-key', '--scroll', '--full', '--verbose', '-v', '--no-wait', '--editor', '--replace', '--as-copy']);
+const BOOL_FLAGS = new Set(['--json', '--hard', '--help', '-h', '--force', '--page', '--box', '--rules', '--sandboxed', '--style', '--boxed', '--no-link', '--examples', '--no-examples', '--copy', '--link', '--runtime', '--no-runtime', '--install', '--open',
+  '--use-new', '--all', '--yes', '--keep', '--merged', '--set-key', '--remove-key', '--scroll', '--full', '--verbose', '-v', '--no-wait', '--editor', '--replace', '--as-copy']);
 // Flags with a value that may be left out (`--examples` alone, or `--examples x.com,google.com`).
 const OPTIONAL_VALUE_FLAGS = new Set(['--examples']);
 const ALIASES = { '--out': '-o', '--output': '-o', '--file': '-f', '-h': '--help', '-v': '--verbose' };
@@ -205,6 +205,18 @@ function optionPath(ctx, file, { write = false } = {}) {
   return target;
 }
 
+/**
+ * Whether a mod id's site is one the CLI may tell of: anywhere but in a side-panel agent run, only a site whose
+ * folder is in the run's copy (TRIF_RUN_MODS_DIR). Another site whose mods chats on other sites may not read
+ * isn't there (helper/lib/visibility.js), and its trash and history aren't the run's to list either.
+ */
+function inRunCopy(ctx, id) {
+  if (!envVar('RUN_BOX')) return true;
+  const site = String(id || '').split('/')[0];
+  if (!site || badName(site)) return false;
+  try { return fs.lstatSync(path.join(ctx.ws.modsDir, site)).isDirectory(); } catch { return false; }
+}
+
 /** Write a file the CLI was told to (-o, screenshots): in a run, never through a link left in its place. */
 function writeOptionFile(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -257,9 +269,46 @@ const handlers = {
     else out(found.map(X.termText).join('\n\n'));
   },
 
+  async uninstall(ctx) {
+    const { uninstall } = require('./lib/uninstall');
+    const all = !!ctx.opts['--all'];
+    const home = ctx.ws.home;
+    if (all && !ctx.opts['--yes']) {
+      if (!process.stdin.isTTY || ctx.json) throw new UsageError('--all deletes your mods and settings: add --yes to confirm');
+      const lines = stdinLines();
+      process.stdout.write(`This deletes your mods (${ctx.ws.modsDir}), TRIF's settings and paired phones, and the API keys TRIF saved. Type "delete" to go on: `);
+      const answer = await lines.next();
+      lines.close();
+      if (String(answer || '').trim().toLowerCase() !== 'delete') { out('Nothing removed.'); process.exitCode = 1; return; }
+    }
+    let r;
+    try {
+      r = await uninstall({ home: ctx.opts['--home'], all, binDir: ctx.opts['--bin-dir'], nativeDir: ctx.opts['--native-dir'] });
+    } catch (e) {
+      if (e instanceof require('./lib/lock').LockBusy) throw new HelperError(e.message);
+      throw new UsageError(e.message);
+    }
+    if (ctx.json) {
+      printJson({ ok: r.ok, home, all, removed: r.removed, kept: r.kept, keys: r.keys, problems: r.problems });
+    } else {
+      const lines = [];
+      if (ctx.opts['--verbose']) for (const p of r.removed) lines.push(`removed  ${p}`);
+      for (const k of r.kept) lines.push(`kept     ${k.path}: ${k.why}`);
+      for (const p of r.problems) lines.push(`problem  ${p}`);
+      if (lines.length) lines.push('');
+      lines.push(all
+        ? `Removed TRIF: its helper, CLI, browser connections, settings, saved API keys and mods.${r.modsOutside ? ` Your mods folder ${r.modsOutside} is outside the workspace and is still there.` : ''}`
+        : `Removed TRIF's helper, CLI and browser connections. Your mods (${home}) and settings (${ctx.ws.private}) are still there: installing TRIF again picks them up. To remove them too, delete those two folders.`);
+      lines.push('Remove the TRIF extension from your browser too: chrome://extensions (Firefox: about:addons; Safari: delete TRIF.app).');
+      out(lines.join('\n'));
+    }
+    if (!r.ok) process.exitCode = 1;
+  },
+
   async setup(ctx) {
     const { setup } = require('./lib/setup');
     if (ctx.opts['--copy'] && ctx.opts['--link']) throw new UsageError('use --copy or --link, not both');
+    if (ctx.opts['--runtime'] && ctx.opts['--no-runtime']) throw new UsageError('use --runtime or --no-runtime, not both');
     if (ctx.opts['--examples'] !== undefined && ctx.opts['--no-examples']) throw new UsageError('use --examples or --no-examples, not both');
     // --examples: Tim's mods for every site; --examples x.com,google.com: for those.
     let examples = ctx.opts['--examples'] === undefined ? false : ctx.opts['--examples'];
@@ -277,6 +326,7 @@ const handlers = {
       noExamples: !!ctx.opts['--no-examples'],
       verbose: !!ctx.opts['--verbose'],
       mode: ctx.opts['--copy'] ? 'copy' : ctx.opts['--link'] ? 'link' : undefined,
+      runtime: ctx.opts['--runtime'] ? true : ctx.opts['--no-runtime'] ? false : undefined,
       // Only for a person at a terminal (not scripts, tests or --json).
       reveal: !!process.stdout.isTTY && !ctx.json,
     });
@@ -290,7 +340,7 @@ const handlers = {
         if (k.notes.length) r.lines.splice(at !== -1 ? at + 1 : next > 0 ? next - 1 : r.lines.length, 0, ...k.notes.map((n) => `API keys      ${n}`));
       } catch (e) { r.lines.push(`API keys      couldn't move them out of config.json: ${e.message}`); }
     }
-    if (ctx.json) printJson({ ok: r.ok, home: r.ws.home, mode: r.mode, app: r.root, manifests: r.manifests, node: r.nodePath });
+    if (ctx.json) printJson({ ok: r.ok, home: r.ws.home, mode: r.mode, app: r.root, manifests: r.manifests, node: r.nodePath, runtime: r.runtime ? r.runtime.how : null });
     else out(r.lines.join('\n'));
     if (!r.ok) process.exitCode = 1;
     // At a terminal, wait for the browser and say as each step gets done (lib/setupwait.js).
@@ -300,7 +350,7 @@ const handlers = {
       const onInt = () => stop();
       process.on('SIGINT', onInt);
       try {
-        const res = await waitForBrowser({ targets: r.targets, print: out, probe: () => probe(r.ws.home), trif: r.trif, onStop: (fn) => { stop = fn; } });
+        const res = await waitForBrowser({ targets: r.targets, store: !!r.store, print: out, probe: () => probe(r.ws.home), trif: r.trif, onStop: (fn) => { stop = fn; } });
         if (res === 'skipped') out('\nSkipped the wait: the steps above still work.');
       } finally {
         process.removeListener('SIGINT', onInt);
@@ -340,7 +390,7 @@ const handlers = {
         ? 'user scripts  on'
         : firefox
           ? `user scripts  OFF: mods can't run. Fix: click the TRIF toolbar button in ${ext.browser || 'Firefox'}, then "Allow user scripts"`
-          : `user scripts  OFF: mods can't run. Fix: open chrome://extensions/?id=${P.EXTENSION_ID} and turn on "Allow User Scripts"`);
+          : `user scripts  OFF: mods can't run. Fix: open chrome://extensions/?id=${(info.extension && info.extension.id) || P.EXTENSION_ID} and turn on "Allow User Scripts"`);
     }
     if (stErr) lines.push(`status        the extension didn't answer: ${stErr}`);
     if (others.length) lines.push(`also          ${others.map(describeHelper).join(', ')}; pick one with --browser <name|pid>`);
@@ -448,6 +498,8 @@ const handlers = {
     let file = pos[0];
     if (!fs.existsSync(file) && /^[^/\s]+\/[^/\s]+$/.test(file.replace(/\.js$/, ''))) file = path.join(ctx.ws.modsDir, `${file.replace(/\.js$/, '')}.js`);
     file = optionPath(ctx, file);
+    // (no such file: said plainly. In a run, another site's mods the run may not read aren't in its copy at all)
+    if (!fs.existsSync(file)) throw new UsageError(`no such file: ${file}`);
     let code = fs.readFileSync(file, 'utf8');
     const header = require('./lib/mods').parseHeader(code);
     // (its style section, lib/stylesection.js: checked, then taken out, as TRIF does before it reads the code)
@@ -517,7 +569,7 @@ const handlers = {
       }
       const rel = path.relative(ctx.ws.modsDir, path.resolve(file)).split(path.sep);
       const needs = bp.powerNeeds({ site: rel.length === 2 ? rel[0] : '', powers: asked, powerArgs: askedArgs });
-      const lint = require('./lib/sandboxlint').sandboxLint(code, { powers: asked });
+      const lint = require('./lib/sandboxlint').sandboxLint(code, { powers: asked, loadAddresses: askedArgs.load || [] });
       if (ctx.json) return printJson({ ok: true, file: path.resolve(file), sandboxed: true, powers: needs.map((n) => ({ key: n.key, power: n.power, fact: n.fact, holds: !n.soft })), lint, ...styleJson });
       out(`ok: ${path.resolve(file)} is a boxed mod and parses`);
       styleNote();
@@ -529,6 +581,11 @@ const handlers = {
         const hard = needs.filter((n) => !n.soft);
         out(hard.length ? 'It waits for the user\'s OK once for this set of powers (not for each change to its code: only a new power asks again). The hold will say it:' : 'Those don\'t make it wait for the user\'s OK on their own. A hold would list it:');
         for (const l of bp.factLines(needs.map((n) => n.key), needs.map((n) => n.fact))) out(`- ${l}`);
+      }
+      // (the load power: what it reaches and how, as TRIF's background will apply it: extension/loadpower.js)
+      if (asked.includes('load')) {
+        out(`trif.load(url) reaches only these, read only (GET, no cookies), fetched by TRIF outside the page, so the page's Content Security Policy doesn't apply: ${(askedArgs.load || []).join(', ')}.`);
+        out('Each value in an address is the header\'s own, one of its [words], a number in its {range}, or {a_key}: what that server last sent back under that key (a cursor). Anything else is refused, and so are other parameters. Up to 2 MB, 15 s, 30 a minute; text or JSON. The user\'s browser asks once for access to each site it loads from, when they allow the mod. In Safari, and in the phone apps, it waits: not there yet.');
       }
       if (!lint.length) return out('TRIF finds nothing in it that the sandbox would refuse.');
       const lines = code.split('\n');
@@ -620,6 +677,18 @@ const handlers = {
   async enable(ctx, pos) { return switchMod(ctx, pos, true); },
   async disable(ctx, pos) { return switchMod(ctx, pos, false); },
 
+  // A fix run's "nothing is broken" for a "may be broken" flag (extension/modhealth.js markNotBroken)
+  async 'not-broken'(ctx, pos) {
+    if (!pos[0]) throw new UsageError('missing mod id');
+    const id = modId(pos[0]);
+    const page = pos[1] !== undefined ? String(pos[1]).trim() : '';
+    if (page && !/^https?:\/\//i.test(page)) throw new UsageError(`"${page.slice(0, 200)}" isn't a page's address: give it whole, like https://example.com/home`);
+    const r = await ctx.call('mod.notBroken', { id, ...(page ? { page } : {}) });
+    if (ctx.json) return printJson(r);
+    const pages = (r && Array.isArray(r.pages)) ? r.pages : [];
+    out(`${id}: not broken. What it looks for comes and goes on ${pages.join(', ') || 'that page'}, so TRIF won't say it may be broken there again (until the mod changes).`);
+  },
+
   // Inside a run the helper does it (it knows the run's scope); otherwise the CLI moves the file itself,
   // so this works without the browser, and a running helper picks the change up like any other.
   async delete(ctx, pos) {
@@ -648,6 +717,10 @@ const handlers = {
       const r = await update.install(ctx.ws);
       if (ctx.json) return printJson({ updated: true, from: r.from, to: r.to, notes: r.notes, warning: r.warning });
       out(`updated TRIF ${r.from} -> ${r.to}. A running browser switches to it within a minute.`);
+      // (the Web Store's extension isn't in <home>/app: only its helper updated, update.js storeNote)
+      const kinds = (await listHelpers(ctx.ws.home).catch(() => [])).map((h) => h.info.extension && h.info.extension.kind);
+      const note = update.storeNote(kinds);
+      if (note) out(note);
       if (r.warning) out(`warning: ${r.warning}\nRun \`trif setup\` to finish setting up, or \`trif doctor\` to see what's wrong.`);
       if (r.notes) out(`\n${r.notes}`);
       return;
@@ -754,7 +827,7 @@ const handlers = {
 
   async restore(ctx, pos) {
     if (!pos[0]) {
-      const items = trash.listTrash(ctx.ws);
+      const items = trash.listTrash(ctx.ws).filter((t) => inRunCopy(ctx, t.id));
       if (ctx.json) return printJson({ trash: items });
       if (!items.length) return out('the trash is empty');
       for (const t of items) out(`${t.id}  deleted ${new Date(t.deletedAt).toLocaleString()}`);
@@ -830,7 +903,7 @@ const handlers = {
     if (!pos[0]) throw new UsageError('usage: trif history <site>/<mod>');
     const id = modId(pos[0]);
     const historyLib = require('./lib/history');
-    const r = { id, entries: historyLib.listHistory(ctx.ws, id).map((e) => ({ at: e.at, kind: e.kind })) }; // (works without the browser)
+    const r = { id, entries: inRunCopy(ctx, id) ? historyLib.listHistory(ctx.ws, id).map((e) => ({ at: e.at, kind: e.kind })) : [] }; // (works without the browser)
     if (ctx.json) return printJson(r);
     if (!r.entries.length) return out(`(no changes kept for ${r.id}: only side-panel runs' changes are, for 30 days)`);
     out(`${r.id}: what side-panel runs changed, newest first (trif undo ${r.id} puts back the newest)`);
@@ -925,7 +998,9 @@ const handlers = {
 
   async screenshot(ctx) {
     // --copy: a copy loaded in a window of its own (a tab that isn't showing, in Chrome) takes a page load or more.
-    const r = await ctx.call('screenshot', { full: !!ctx.opts['--full'], copy: !!ctx.opts['--copy'], ...(ctx.opts['--force'] ? { force: true } : {}), timeout: 60000, ...tabArgs(ctx.opts) });
+    // (and, without access to every site, up to 60 s more while the panel asks the user to click TRIF's button on the
+    // tab: extension/capturegrant.js GRANT_WAIT_MS, which the extension adds to the helper's timer, requestWaiting)
+    const r = await ctx.call('screenshot', { full: !!ctx.opts['--full'], copy: !!ctx.opts['--copy'], ...(ctx.opts['--force'] ? { force: true } : {}), timeout: 60000, ...tabArgs(ctx.opts) }, 60000 + 8000 + 62000);
     const m = /^data:image\/(\w+);base64,(.*)$/s.exec((r && r.dataUrl) || '');
     if (!m) throw new HelperError('the extension returned no image data', 'command');
     let file = ctx.opts['-o'];
@@ -949,6 +1024,37 @@ const handlers = {
     out(file);
     // On stderr, so $(trif screenshot) is still just the path; agents see it either way.
     if (r.note) process.stderr.write(`note: ${r.note}\n`);
+  },
+
+  // The page on the user's phone, for a run they started from the phone (the phone link, docs/PHONE-LINK.md
+  // section 6): the helper asks the phone and waits up to a minute for its answer.
+  async phone(ctx, pos) {
+    const what = String(pos[0] || '').toLowerCase();
+    const usage = 'usage: trif phone page [selector] [--limit N] | trif phone try <mod> | trif phone screenshot';
+    let cmd;
+    let args = {};
+    if (what === 'page') {
+      const selector = ctx.opts['--selector'] || pos.slice(1).join(' ');
+      const limit = ctx.opts['--limit'] !== undefined ? Number(ctx.opts['--limit']) : null;
+      if (limit !== null && !(Number.isInteger(limit) && limit > 0)) throw new UsageError('--limit takes a number of elements (1 to 200)');
+      cmd = 'remote.page';
+      args = { ...(selector ? { selector: String(selector) } : {}), ...(limit ? { limit } : {}) };
+    } else if (what === 'try') {
+      if (!pos[1] || pos.length > 2) throw new UsageError(usage);
+      cmd = 'remote.try';
+      args = { id: String(pos[1]) };
+    } else if (what === 'screenshot') {
+      cmd = 'remote.screenshot';
+    } else throw new UsageError(usage);
+    if (!envVar('RUN_TOKEN')) throw new UsageError('`trif phone` works inside a run the user started from their phone: it reaches the page that is open there. From a terminal there is no such page');
+    const r = (await ctx.call(cmd, args, 75000)) || {};
+    if (ctx.json) printJson({ text: r.text || '', file: r.file || null, error: !!r.error });
+    else {
+      if (r.text) out(r.text);
+      if (r.file) out(`screenshot: ${r.file}`);
+      if (!r.text && !r.file) out(r.error ? 'the phone couldn\'t do that (it gave no reason)' : 'done (the phone sent nothing back)');
+    }
+    if (r.error) process.exitCode = 1;
   },
 
   async record(ctx, pos) {
@@ -1039,7 +1145,9 @@ const handlers = {
     const plan = planMods(mods);
     const errors = [...problems, ...plan.errors];
     const { enabled, offSites, newOff, broken } = await knownSwitches(ctx);
-    const held = loadHeld(ctx.ws.home);
+    // (in a side-panel run, from the helper, which tells it of its own site's alone: the workspace's
+    // held.json names every site's, and a run that hides another site's mods can't read it, runs.js hiddenPaths)
+    const held = envVar('RUN_TOKEN') ? await runHeld(ctx) : loadHeld(ctx.ws.home);
     const isHeld = (m) => held[m.id] && held[m.id].hash === m.hash;
     const updates = shipped.pendingUpdates(ctx.ws.home, mods);
     const shipsOff = shipped.startOffIds(ctx.ws.home); // off because TRIF ships them off, not the user's doing
@@ -1235,6 +1343,11 @@ function brokenText(list) {
   return `${parts.join('; ')} (trif errors --tab <id> for the details; the user can ignore it in the side panel)`;
 }
 
+/** A side-panel run's holds, as the helper tells it (`ping`: its own site's), or none. */
+async function runHeld(ctx) {
+  try { const info = await ctx.call('ping', {}, 3000); return (info && info.held && typeof info.held === 'object') ? info.held : {}; } catch { return {}; }
+}
+
 async function knownSwitches(ctx) {
   try {
     const st = await ctx.call('status', { timeout: 2000 }, 3000);
@@ -1271,7 +1384,7 @@ async function agentList(ctx) {
   }
 }
 
-// Open models through Codex (experimental; lib/agents/codex-oss.js): show or change the defaults in
+// Open models through Codex (lib/agents/codex-oss.js): show or change the defaults in
 // config.json `openModel` (written here directly: the helper reads config.json per run), and save or
 // remove the provider's API key in the system keyring (lib/keyring.js). The key is read from stdin or a
 // no-echo prompt, never from the command line (any same-user process can list arguments).

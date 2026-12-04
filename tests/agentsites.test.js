@@ -16,7 +16,7 @@ test('a site\'s level: the user\'s choice for it first, then the sensitive list 
   assert.equal(A.agentLevel('maps.google.com', { sites: { 'google.com': 'run' } }).level, 'run');
   // (patterns: a label with "bank" in it, the .bank domain; a host and its subdomains)
   for (const h of ['online.bankofamerica.com', 'mybank.ca', 'secure.example.bank', 'www.paypal.com', 'vault.bitwarden.com', 'claude.ai', 'web.whatsapp.com', 'discord.com']) assert.equal(A.agentLevel(h, {}).level, 'off', h);
-  for (const h of ['x.com', 'google.com', 'github.com', 'whatsapp.com', 'example.com']) assert.equal(A.agentLevel(h, {}).level, 'ask', h);
+  for (const h of ['x.com', 'google.com', 'gitlab.com', 'whatsapp.com', 'example.com']) assert.equal(A.agentLevel(h, {}).level, 'ask', h);
   // (the user's own list replaces TRIF's)
   assert.equal(A.agentLevel('mail.google.com', { sensitive: [{ pattern: 'x.com', why: 'mine' }] }).level, 'ask');
   assert.equal(A.agentLevel('x.com', { sensitive: [{ pattern: 'x.com', why: 'mine' }] }).why, 'mine');
@@ -64,4 +64,24 @@ test('the panel: "Agent on this site" on the line over the message box, a menu o
   assert.match(js, /`Your agent can’t see \$\{site\} \(\$\{why\}\): it can only write mods from what you describe\. Change it below\.`/);
   // only where there's a chat: the site connected and the robot on
   assert.match(js, /const show = !!site && !!view\.status\?\.helper\?\.connected && !!siteScope\(\) && currentState\(\) === 'on';/);
+});
+
+test('modsReadable: on by default, off for a sensitive site, the user\'s choice over both; what a run is told', async () => {
+  const { modsReadable, modsVisibility, normalizeModsReadable, modsSiteOf } = await import('../extension/agentsites.js');
+  assert.deepEqual(modsReadable('example.com'), { readable: true, by: 'default' });
+  assert.deepEqual(modsReadable('chase.com', { sensitive: true }), { readable: false, by: 'sensitive' });
+  assert.deepEqual(modsReadable('chase.com', { sensitive: true, choices: { 'chase.com': true } }), { readable: true, by: 'user' });
+  assert.deepEqual(modsReadable('www.y.com', { choices: { 'y.com': false } }), { readable: false, by: 'user' });
+  assert.deepEqual(normalizeModsReadable({ 'WWW.Y.com': false, 'x.com': 'yes', nope: true, 'z.org': true }), { 'y.com': false, 'z.org': true });
+  assert.equal(modsSiteOf('localhost'), '');
+  const v = modsVisibility({ choices: { 'y.com': false, 'chase.com': true }, sensitive: [{ pattern: 'chase.com', why: 'banking' }, { pattern: '*bank*', why: '' }] });
+  assert.deepEqual(v, { hidden: ['y.com'], shown: ['chase.com'], sensitive: ['chase.com', '*bank*'] });
+  // (TRIF's own list when the user has none)
+  assert.ok(modsVisibility().sensitive.includes('mail.google.com'));
+  // The helper reads it the same way (helper/lib/visibility.js).
+  const { readableByOthers, cleanVisibility } = require('../helper/lib/visibility');
+  const hv = cleanVisibility(modsVisibility({ choices: { 'y.com': false } }));
+  for (const [site, sensitive] of [['example.com', false], ['y.com', false], ['mail.google.com', true], ['paypal.com', true], ['mybank.com', true]]) {
+    assert.equal(readableByOthers(site, hv), modsReadable(site, { choices: { 'y.com': false }, sensitive }).readable, site);
+  }
 });

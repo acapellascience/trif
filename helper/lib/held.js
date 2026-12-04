@@ -36,6 +36,12 @@
 //                            (`code`: its codeHash, for a mod with a style section), and its lines that use a
 //                            power (a change is judged on what it adds to those)
 //   $TRIF_HOME/edits.json    mod id -> {hash, free, matches, at}: a change the user saved in the code card (editNeeds)
+//   $TRIF_HOME/synced.json   mod id -> {hash, phone, name, at}: a change the phone sync wrote to a phone twin
+//                            (phonelink/syncsession.js): judged as any change from outside, its hold names the phone
+//   $TRIF_HOME/synced-allowed.json  sync key -> {rev, tier, powers, phone, name, at}: a paired phone allowed this
+//                            revision of a phone mod there (the approval hint, D13): never an approval here. A hold
+//                            of that very revision, asking for nothing beyond it, gets `allowedOn: <the phone's name>`
+//                            for its card's words ("You allowed this on …"); Allow is the same Allow.
 //   $TRIF_HOME/.ran/<site>/<mod>.js  that version's text: while a change to the mod waits, it's what runs
 //                            (lastRun), and "Don't allow" puts it back
 // A held entry lasts while that version of the mod is there; an edit makes it be worked out again.
@@ -171,6 +177,45 @@ function recordEdit(home, id, hash, was) {
   all[id] = { hash, free: !!was && !was.rules && !was.sandboxed, matches: was && Array.isArray(was.matches) ? was.matches : [], at: Date.now() };
   saveJson(editsFile(home), all);
 }
+// What the phone sync wrote (phonelink/syncsession.js), in $TRIF_HOME/synced.json: mod id -> {hash (the file's
+// mod hash), phone (its id), name (the phone's, as paired), at}. Written before the file, as an edit's mark. Only
+// says where a change came from: it is judged as any change from outside (`by: 'outside'`, with `phone`).
+function syncedFile(home) { return path.join(home, 'synced.json'); }
+const loadSynced = (home) => loadJson(syncedFile(home));
+function recordSynced(home, id, hash, phone) {
+  const all = loadSynced(home);
+  all[id] = { hash, phone: String(phone && phone.id || ''), name: String(phone && phone.name || '').slice(0, 80), at: Date.now() };
+  saveJson(syncedFile(home), all);
+}
+// The approval hint (docs/PHONE-SYNC.md section 6b, D13): what each paired phone says it allowed, by sync key
+// (phonelink/sync.js syncKey). Written at each sync.begin from the phone's list (that phone's rows replaced).
+function syncedAllowedFile(home) { return path.join(home, 'synced-allowed.json'); }
+const loadSyncedAllowed = (home) => loadJson(syncedAllowedFile(home));
+/** Replaces one phone's hints with `hints` (Map key -> {rev, tier, powers}). Returns whether anything changed. */
+function recordSyncedAllowed(home, phone, hints) {
+  const all = loadSyncedAllowed(home);
+  const before = JSON.stringify(all);
+  const pid = String(phone && phone.id || '');
+  for (const [k, v] of Object.entries(all)) if (!v || v.phone === pid) delete all[k];
+  const at = Date.now();
+  for (const [k, h] of hints) all[k] = { rev: h.rev, tier: h.tier, powers: h.powers, phone: pid, name: String(phone && phone.name || '').slice(0, 80), at };
+  const strip = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && { ...v, at: 0 }])));
+  if (strip(JSON.parse(before)) === strip(all)) return false;
+  saveJson(syncedAllowedFile(home), all);
+  return true;
+}
+/** The phone whose hint fits this mod's file as it is (the name it was paired under), or null. Reads the file only
+ * when there's a hint for it. */
+function allowedOnFor(m, hints) {
+  const S = require('./phonelink/sync');
+  const key = S.keyOfModId(m.id, m.uid);
+  const h = key && hints[key] ? S.readHint(hints[key]) : null;
+  if (!h) return null;
+  let buf;
+  try { buf = fs.readFileSync(m.file); } catch { return null; }
+  const powers = m.sandboxed && Array.isArray(m.powers) ? m.powers : [];
+  return S.hintFits(h, { rev: S.rev(buf), tier: S.tierOf(m), powers }) ? (String(hints[key].name || '') || 'your phone') : null;
+}
 const FREE_NOW = 'is now a free mod, so it can do anything the page can do';
 function editNeeds(mod, edit) {
   if (!edit) return [];
@@ -249,6 +294,15 @@ const saveHeld = (home, held) => saveJson(heldFile(home), held);
 const loadAllowed = (home) => loadJson(allowedFile(home));
 // seen.json: mod id -> the hash of the version TRIF last let run; null before the first time
 const loadSeen = (home) => (fs.existsSync(seenFile(home)) ? loadJson(seenFile(home)) : null);
+// (written even when empty: a missing seen.json means "the first time", when what's there is taken as the user's.
+// With no mods yet (a new install, the last mod deleted) saveJson would remove it, and the next mod to arrive
+// from outside a run, whatever it can do, would be that first time's and never held.)
+function saveSeen(home, seen) {
+  const file = seenFile(home);
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(seen, null, 2) + '\n');
+  fs.renameSync(tmp, file);
+}
 
 // What's allowed for a mod: {keys: Set, lines: Map key -> Set of line hashes}, from allowed.json and, for
 // a mod TRIF ships, its shipped version.
@@ -279,6 +333,29 @@ function described(need, ok) {
   // (a free mod for every site that a run changed: needsOf's versionLine)
   if (need.version) return { ...need, fact: `${need.fact}: your agent changed it since you allowed that` };
   return { ...need, fact: `${need.fact}: a line that does this is new or changed` };
+}
+/**
+ * A boxed mod's combinations to ask again: a power's key carries its header values (power:load:<addresses>,
+ * boxpowers.js powerNeeds), so new values ask again; a combination's key (power:together:read-drafts+load)
+ * carries none, so it stayed allowed, and the hold for a new address said nothing of what the mod reads
+ * going there. Every combination that a power with values not allowed yet is in is asked with it, with its
+ * own line. (Not for a power that doesn't hold on its own: its new values make no hold. @migrate counts as
+ * site-storage, as it does in the combinations.) Returns the keys.
+ */
+function combosAgain(needs, ok) {
+  const changed = new Set();
+  for (const n of needs) {
+    const m = /^power:([\w-]+):/.exec(n.key);
+    if (!m || m[1] === 'together' || isSoft(n.key) || isAllowed(n, ok, true)) continue;
+    changed.add(m[1] === 'migrate' ? 'site-storage' : m[1]);
+  }
+  const out = new Set();
+  if (!changed.size) return out;
+  for (const n of needs) {
+    const m = /^power:together:(?:many:)?(.+)$/.exec(n.key);
+    if (m && m[1].split('+').some((p) => changed.has(p))) out.add(n.key);
+  }
+  return out;
 }
 /** Kept for callers that only want the keys. */
 function allowedKeys(home, mod, allowed) { return allowedFor(home, mod, allowed).keys; }
@@ -335,6 +412,8 @@ function updateHeld(ws, mods, scopes) {
   let seenChanged = false;
   const edits = loadEdits(ws.home);
   let editsChanged = false;
+  const synced = loadSynced(ws.home);
+  let syncedChanged = false;
   // (the lines of every version that ran, kept together: an undo back to one of them isn't new)
   const record = (m) => {
     const was = seen && typeof seen[m.id] === 'object' && seen[m.id] && seen[m.id].lines ? seen[m.id].lines : {};
@@ -394,9 +473,12 @@ function updateHeld(ws, mods, scopes) {
       needs = needsOf(m, run ? run.scope : null, null).filter((n) => n.key.startsWith('match:')).map((n) => ({ key: n.key, fact: n.fact }))
         .filter((n) => !isAllowed(n, ok, true));
     } else {
-      needs = needsOf(m, run ? run.scope : null, run ? run.agentLevel : null)
-        .filter((n) => (run || n.key !== 'risk2') && !isAllowed(n, ok, true))
-        .map((n) => described(n, ok));
+      const all = needsOf(m, run ? run.scope : null, run ? run.agentLevel : null);
+      // (a boxed mod's power with new values: the combinations it's in are asked again beside it, combosAgain)
+      const again = m.sandboxed ? combosAgain(all, ok) : new Set();
+      needs = all
+        .filter((n) => (run || n.key !== 'risk2') && (!isAllowed(n, ok, true) || again.has(n.key)))
+        .map((n) => (again.has(n.key) ? n : described(n, ok)));
       // (one of Tim's mods, changed to run on a site its shipped version doesn't, while it can do something)
       for (const n of shippedSiteNeeds(m, shipped)) if (!needs.some((x) => x.key === n.key) && !isAllowed(n, ok, true)) needs.push(n);
       // (the user's edit: a site the version before didn't run on, or becoming a free mod)
@@ -420,6 +502,8 @@ function updateHeld(ws, mods, scopes) {
         reason: reasonOf(needs), facts: needs.map((n) => n.fact), needs: needs.map((n) => n.key),
         lines: Object.fromEntries(needs.filter((n) => n.lines && n.lines.length).map((n) => [n.key, n.lines])), claim: claimOf(m),
         ...reachOf(needs),
+        // (a change the phone sync wrote: the hold says which phone it came from)
+        ...(by === 'outside' && synced[m.id] && synced[m.id].hash === m.hash ? { phone: synced[m.id].name || 'your phone' } : {}),
       };
       changed = true;
     } else {
@@ -439,8 +523,20 @@ function updateHeld(ws, mods, scopes) {
     const m = byId.get(id);
     if (!m || (m.hash !== e.hash && Date.now() - (Number(e.at) || 0) > 60000)) { delete edits[id]; editsChanged = true; }
   }
+  for (const [id, e] of Object.entries(synced)) {
+    const m = byId.get(id);
+    if (!m || (m.hash !== e.hash && Date.now() - (Number(e.at) || 0) > 60000)) { delete synced[id]; syncedChanged = true; }
+  }
+  if (syncedChanged) saveJson(syncedFile(ws.home), synced);
+  // (the approval hint: a hold of the very revision a paired phone allowed, asking nothing beyond it, says so)
+  const hints = loadSyncedAllowed(ws.home);
+  for (const [id, h] of Object.entries(held)) {
+    const m = byId.get(id);
+    const on = m && Object.keys(hints).length ? allowedOnFor(m, hints) : null;
+    if ((h.allowedOn || null) !== on) { if (on) h.allowedOn = on; else delete h.allowedOn; changed = true; }
+  }
   if (changed) saveHeld(ws.home, held);
-  if (seenChanged) saveJson(seenFile(ws.home), seen);
+  if (seenChanged) saveSeen(ws.home, seen);
   if (editsChanged) saveJson(editsFile(ws.home), edits);
   if (switchedChanged) { try { sites.saveSwitchedOn(ws.home, switched); } catch { /* next time */ } }
   return held;
@@ -464,7 +560,7 @@ function approveHeld(home, id, hash = null) {
   allowPowers(home, id, (held[id].needs || []).map((key) => ({ key, lines: lines[key] || [] })));
   const seen = loadSeen(home) || {};
   seen[id] = { hash: held[id].hash, ...(held[id].codeHash ? { code: held[id].codeHash } : {}), lines: (seen[id] && typeof seen[id] === 'object' && seen[id].lines) || {} }; // (its lines are allowed now)
-  saveJson(seenFile(home), seen);
+  saveSeen(home, seen);
   try { fs.unlinkSync(ranFile(home, id)); } catch { /* none */ } // (the next sync keeps the approved version's text)
   delete held[id];
   saveHeld(home, held);
@@ -569,4 +665,5 @@ module.exports = {
   heldOnError, everywhere, codeOf, shippedVersion, shippedSiteNeeds,
   loadHeld, saveHeld, updateHeld, approveHeld, rejectHeld, lastRun, heldFile, allowedFile, seenFile, holdReason,
   needsOf, reviewItems, reviewMod, allowPowers, loadAllowed, powersFor, allowedKeys, recordEdit, loadEdits, editNeeds, editsFile,
+  recordSynced, loadSynced, syncedFile, recordSyncedAllowed, loadSyncedAllowed, syncedAllowedFile, allowedOnFor,
 };

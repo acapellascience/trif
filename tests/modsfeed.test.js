@@ -316,12 +316,17 @@ test('an older feed served again never takes the user back to an older version',
   await w.check();
   assert.deepEqual(w.apply(), { updated: [], waiting: [] });
   assert.equal(w.mine(), mod('3'));
-  // nor with no feed copy at all (withdrawn: 404), the examples older
+  // the feed gone (404) once one has verified: a failed check, and what was kept stays
   const server = await serve({});
   w.ws.config.modsFeed = `${server.base}/updates/mods.json`;
-  const r = await w.check();
+  let r = await w.check();
+  assert.match(r.error, /answered HTTP 404/);
+  assert.equal(fs.existsSync(F.feedFile(w.home)), true);
+  // nor with no version from the feed at all (withdrawn: an empty signed feed), the examples older
+  await publish(w, {});
+  r = await w.check();
   assert.equal(r.error, null);
-  assert.equal(fs.existsSync(F.feedFile(w.home)), false);
+  assert.deepEqual(F.cached(w.home, w.opts), {});
   assert.deepEqual(S.updateShippedMods(w.home, w.ws.modsDir, w.examples, LIST), { updated: [], waiting: [] });
   assert.equal(w.mine(), mod('3'));
   // a release that ships version 3 itself: as before
@@ -373,10 +378,11 @@ test('a check that fails isn\'t silent: the reason is kept for Settings and trif
   await publish(w, { [ID]: mod('2') }, { minTrif: '0.9.0' });
   await w.check();
   assert.equal(problem(), null);
-  // none published (404) is no problem either
+  // gone (404) after one has verified: a failed check like any other (before any has, no problem:
+  // tests/guards-helper.test.js)
   w.ws.config.modsFeed = `${gone.base}/updates/mods.json`;
   await w.check();
-  assert.equal(problem(), null);
+  assert.match(problem(), /answered HTTP 404/);
   // one that works clears it
   await publish(w, { [ID]: mod('2') }, { priv: keys().priv });
   await w.check();

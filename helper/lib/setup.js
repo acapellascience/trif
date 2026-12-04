@@ -14,9 +14,11 @@ const { envVar } = require('./env');
 const P = require('./paths');
 const { selectBrowsers, manifestFiles, SAFARI_AGENT_LABEL, LEGACY_SAFARI_AGENT_LABEL, safariAgentPlist, legacySafariAgentPlist, legacySafariAgentLoaded } = require('./browsers');
 const { migrateHome, describeMigration, migratePrivate } = require('./migrate');
+const { syncGuides } = require('./guides');
 const { preinstallMods, updateShippedMods, retireShippedMods, starterSites, starterChoices, chooseNoStarter, siteOf, siteName } = require('./preinstalled');
 const { acquireInstallLock, pidAlive } = require('./lock');
 const { firefoxAddonUrl } = require('./update');
+const R = require('./runtime');
 
 // Quote for a POSIX shell double-quoted string.
 function shq(s) {
@@ -42,6 +44,45 @@ function pickNodePath() {
     try { if (fs.realpathSync(c) === real) return c; } catch { /* ignore */ }
   }
   return exec;
+}
+
+/**
+ * The node the wrappers and the Safari agent run (docs/NO-NODE.md): TRIF's own runtime (lib/runtime.js),
+ * downloaded now if it isn't there, for installed copies (mode copy); the node running setup for git
+ * checkouts (mode link), unless want is true. want false (--no-runtime), TRIF_RUNTIME=off, or a failed
+ * download: the node running setup (pickNodePath), saying why. Returns { node, how: 'runtime'|'system',
+ * version?, fetched?, pins? (the runtime's), error?, why? }.
+ */
+/**
+ * How long setup lets the runtime download take. Under an update (it holds the install lock) the updater
+ * says how long it gives setup (TRIF_SETUP_TIMEOUT_MS, update.js); the download gets all but a minute of
+ * it. Updaters from before the runtime say nothing and kill setup at 120 s: 75 s then, and the next update
+ * tries again. Otherwise (a person running setup) ten minutes.
+ */
+function downloadBudget(env = process.env) {
+  if (!envVar('INSTALL_LOCK', env)) return 10 * 60 * 1000;
+  const given = Number(envVar('SETUP_TIMEOUT_MS', env));
+  if (!Number.isFinite(given) || given <= 0) return 75000;
+  return Math.max(30000, Math.min(10 * 60 * 1000, given - 60000));
+}
+
+function chooseNode(home, { mode, want, env = process.env, ensure = R.ensureRuntimeSync } = {}) {
+  const system = (why, error = null) => ({ node: pickNodePath(), how: 'system', why, ...(error ? { error } : {}) });
+  if (want === false) return system('--no-runtime');
+  if (want === undefined && mode === 'link') return system('a git checkout (--runtime to use it)');
+  let setting;
+  try { setting = R.runtimeSetting(env); } catch (e) { return system('TRIF_RUNTIME', e.message); }
+  if (setting.off) return system(setting.off);
+  if (!R.platformKey(process.platform, process.arch, setting.pins)) return system(`no runtime for ${process.platform}-${process.arch}`);
+  const have = R.installedNode(home, { pins: setting.pins });
+  if (have) return { node: have, how: 'runtime', version: setting.pins.version, fetched: false, pins: setting.pins };
+  if (process.stderr.isTTY && !env.TRIF_RUNTIME_ARCHIVE) process.stderr.write(`Downloading Node ${setting.pins.version} for TRIF…\n`);
+  try {
+    const r = ensure(home, { pinsFile: setting.file, timeoutMs: downloadBudget(env), env });
+    return { node: r.node, how: 'runtime', version: r.version, fetched: !!r.fetched, pins: setting.pins };
+  } catch (e) {
+    return system('the download failed', e.message);
+  }
 }
 
 function hostWrapperContent(nodePath, home, hostJs = P.HOST_JS) {
@@ -360,8 +401,13 @@ function recordPath(home, pathValue, modsDir = null) {
  * when it can't: the printed steps say how to get there. Returns {command, opened}.
  * (run, exists, platform, home: for tests, which must never open the real Chrome.)
  */
-function openChromeExtensions({ run = require('child_process').spawnSync, exists = fs.existsSync, platform = process.platform, home = os.homedir() } = {}) {
-  const command = ['open', ['-a', 'Google Chrome', 'chrome://extensions']];
+function openChromeExtensions(deps = {}) {
+  return openInChrome('chrome://extensions', deps);
+}
+
+/** Opens `url` in Google Chrome (macOS, when Chrome is installed): chrome://extensions, or the Web Store listing. */
+function openInChrome(url, { run = require('child_process').spawnSync, exists = fs.existsSync, platform = process.platform, home = os.homedir() } = {}) {
+  const command = ['open', ['-a', 'Google Chrome', url]];
   if (platform !== 'darwin') return { command, opened: false };
   const installed = ['/Applications/Google Chrome.app', path.join(home, 'Applications', 'Google Chrome.app')].some((a) => exists(a));
   if (!installed) return { command, opened: false };
@@ -381,8 +427,9 @@ function revealFolder(dir) {
  *         mode: 'copy'|'link'|undefined (auto),
  *         reveal (show the extension folder in Finder for Chrome's Load unpacked),
  *         launchAgentsDir (where the Safari bridge's agent goes; default ~/Library/LaunchAgents),
- *         launchctl (false: write the agent but don't start it; also TRIF_NO_LAUNCHCTL=1) }
- * Returns { ok, lines: [string], ws, manifests: [{browser, file}], nodePath, mode, root, migration, targets (the
+ *         launchctl (false: write the agent but don't start it; also TRIF_NO_LAUNCHCTL=1),
+ *         runtime (true: TRIF's own Node even for a git checkout; false: the node running setup) }
+ * Returns { ok, lines: [string], ws, manifests: [{browser, file}], nodePath, runtime (chooseNode), mode, root, migration, targets (the
  *   browsers set up), trif (the CLI as typed in this terminal) }
  */
 /** A path as typed in a shell: ~/… under the home folder, quoted if it needs to be. */
@@ -482,19 +529,15 @@ function setup(opts = {}) {
   const extensionDir = path.join(root, 'extension');
   tell(`✓ TRIF ${P.VERSION} ${mode === 'copy' ? 'installed' : `linked to ${root}`} in ${homeRelative(home)}`);
 
-  // (TECHNIQUES.md beside it: the how-to half, read on demand, so every message doesn't carry it)
-  // (and BOXED.md: boxed mods and their powers, read only when writing one)
-  for (const doc of ['TECHNIQUES.md', 'BOXED.md']) {
-    const src = path.join(helperDir, 'workspace', doc);
-    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(home, doc));
-  }
+  // The guides: AGENTS.md, TECHNIQUES.md beside it (the how-to half, read on demand, so every message
+  // doesn't carry it), BOXED.md (boxed mods and their powers, read only when writing one) and CLAUDE.md,
+  // from this copy's helper/workspace/ (guides.js; the helper also keeps them in step when it starts).
   const agentsSrc = path.join(helperDir, 'workspace', 'AGENTS.md');
-  if (fs.existsSync(agentsSrc)) {
-    fs.copyFileSync(agentsSrc, path.join(home, 'AGENTS.md'));
-    say(`              AGENTS.md refreshed from ${agentsSrc}`);
-  } else {
-    note(`              AGENTS.md not found at ${agentsSrc}; skipped`);
-  }
+  const guides = syncGuides(ws, helperDir, { force: true });
+  for (const e of guides.errors) note(`              couldn't refresh ${e}`);
+  for (const name of guides.edited) note(`              ${name} had been changed by hand; replaced (the changed copy is in ${path.join(ws.private, 'replaced-guides', name)})`);
+  if (fs.existsSync(agentsSrc)) say(`              AGENTS.md refreshed from ${agentsSrc}`);
+  else note(`              AGENTS.md not found at ${agentsSrc}; skipped`);
   // The browsers being set up, by name ("your browser" when that can't be told).
   const browserWord = () => {
     let chosen = [];
@@ -555,9 +598,6 @@ function setup(opts = {}) {
       note(`mods          couldn't update the mods TRIF ships: ${e.message}`);
     }
   }
-  const claudeSrc = path.join(helperDir, 'workspace', 'CLAUDE.md');
-  const claude = fs.existsSync(claudeSrc) ? fs.readFileSync(claudeSrc, 'utf8') : '@AGENTS.md\n@instructions.md\n';
-  fs.writeFileSync(path.join(home, 'CLAUDE.md'), claude);
 
   // Side panel agent runs: Claude Code's permissions for the workspace (overwritten every time), and
   // this terminal's PATH, since Chrome starts the helper with a minimal one and agents live on PATH.
@@ -574,7 +614,16 @@ function setup(opts = {}) {
   else note('agents        No coding agent found: install Claude Code (https://claude.com/claude-code) or Codex, then run setup again.');
 
   // 3. Wrappers
-  const nodePath = pickNodePath();
+  const rt = chooseNode(home, { mode, want: opts.runtime });
+  const nodePath = rt.node;
+  if (rt.how === 'runtime') {
+    if (rt.fetched) tell(`✓ Downloaded Node ${rt.version} for TRIF`);
+    say(`runtime       Node ${rt.version} for TRIF: ${nodePath}${rt.fetched ? ' (downloaded now)' : ''}`);
+  } else if (rt.error) {
+    note(`runtime       couldn't download TRIF's own Node (${rt.error}); using ${nodePath} for now, and trying again at the next update`);
+  } else {
+    say(`runtime       not used (${rt.why}): node ${nodePath}`);
+  }
   const hostJs = path.join(helperDir, 'host.js');
   const cliJs = path.join(helperDir, 'cli.js');
   writeIfChanged(ws.hostWrapper, hostWrapperContent(nodePath, home, hostJs), 0o755);
@@ -657,6 +706,14 @@ function setup(opts = {}) {
     }
   }
 
+  // Runtimes nothing runs from any more (an older pin's), now that the wrappers and the Safari agent name
+  // this one; not one a Safari agent this setup didn't rewrite still names.
+  if (rt.how === 'runtime') {
+    const plists = [safariAgentPlist(), opts.launchAgentsDir ? path.join(path.resolve(opts.launchAgentsDir), path.basename(safariAgentPlist())) : null].filter(Boolean);
+    const removed = R.pruneRuntimes(home, { pins: rt.pins, keep: plists.flatMap(R.runtimesNamedIn) });
+    if (removed.length) say(`              removed the runtimes nothing uses any more: ${removed.join(', ')}`);
+  }
+
   const setUp = targets.filter((t) => manifests.some((m) => m.browser === t.key)).map((t) => (t.key === 'custom' ? t.nativeDirs[0] : t.label));
   if (setUp.length) tell(`✓ Set up for ${setUp.join(' and ')}`);
 
@@ -721,7 +778,7 @@ function setup(opts = {}) {
     for (const l of safariSteps(1)) note(`  ${l}`);
     note(`  5. Check everything with: ${trif} doctor`);
     sayThen();
-    return { ok, lines: shown(), ws, manifests, nodePath, mode, root, migration, targets, trif };
+    return { ok, lines: shown(), ws, manifests, nodePath, runtime: rt, mode, root, migration, targets, trif };
   }
   // setup installs no add-on: Firefox only keeps signed ones, and Mozilla signs each release's. The
   // newest is on the latest GitHub release (scripts/release.js), from package.json's repository.
@@ -741,13 +798,30 @@ function setup(opts = {}) {
     note(`  4. Check everything with: ${trif} doctor`);
     if (targets.some((t) => t.safari)) { note('  Safari:'); for (const l of safariSteps(1)) note(`    ${l}`); }
     sayThen();
-    return { ok, lines: shown(), ws, manifests, nodePath, mode, root, migration, targets, trif };
+    return { ok, lines: shown(), ws, manifests, nodePath, runtime: rt, mode, root, migration, targets, trif };
+  }
+  // From the Chrome Web Store once it's listed (paths.js STORE_LISTED); a checkout loads its own folder
+  // (that's the code being worked on), and the store's TRIF updates itself, not from this folder.
+  const store = mode === 'link' ? null : (opts.storeUrl !== undefined ? opts.storeUrl : P.storeListingUrl());
+  if (store) {
+    const opened = !!opts.reveal && targets.some((t) => t.key === 'chrome') && (opts.openInChrome || openInChrome)(store).opened;
+    note(`  1. Install the extension from the Chrome Web Store${opened ? ' (it just opened in Chrome)' : ''}: click "Add to Chrome".`);
+    note(`       ${store}`);
+    note('     Already have TRIF loaded unpacked? Install this one too, turn your sites on in it, then remove');
+    note('     the unpacked one (its side panel says when). Or, to keep loading it unpacked: on chrome://extensions,');
+    note(`     turn on "Developer mode", click "Load unpacked" and choose ${extensionDir}`);
+    note('  2. Turn on "Allow User Scripts": click "Open TRIF’s Chrome settings" on the TRIF tab Chrome opens,');
+    note('     or "Details" on TRIF in chrome://extensions.');
+    note(`  3. Check everything with: ${trif} doctor`);
+    firefoxAndSafariAside();
+    sayThen();
+    return { ok, lines: shown(), ws, manifests, nodePath, runtime: rt, mode, root, migration, targets, trif, store };
   }
   // The extension folder is hidden (~/.trif) from Load unpacked's file picker, so on a Mac show it in
   // Finder, ready to drag onto chrome://extensions, and put its path on the clipboard for Cmd-Shift-G.
   const revealed = !!opts.reveal && revealFolder(extensionDir);
   const openedChrome = revealed && targets.some((t) => t.key === 'chrome') && openChromeExtensions().opened;
-  note('  1. Install the extension. Until TRIF is on the Chrome Web Store, load it unpacked:');
+  note(`  1. Install the extension. ${mode === 'link' ? 'From a checkout, load it' : 'Until TRIF is on the Chrome Web Store, load it'} unpacked:`);
   if (revealed) {
     note(openedChrome
       ? '     on the chrome://extensions tab that just opened in Chrome, turn on "Developer mode" (top right),'
@@ -764,25 +838,30 @@ function setup(opts = {}) {
   note('  2. Turn on "Allow User Scripts": click "Open TRIF’s Chrome settings" on the TRIF tab Chrome opens,');
   note('     or "Details" on TRIF in chrome://extensions.');
   note(`  3. Check everything with: ${trif} doctor`);
-  if (targets.some((t) => t.firefox)) {
-    if (xpiUrl) {
-      note('  Firefox: if it was running before this setup, quit it completely and reopen it. Then open this');
-      note('     link in Firefox to install the TRIF add-on:');
-      note(`       ${xpiUrl}`);
-      note('     Then click "Allow user scripts" on the TRIF tab Firefox opens.');
-    } else {
-      note('  Firefox: if it was running before this setup, quit it completely and reopen it. Then open the');
-      note('     signed TRIF add-on (.xpi) in Firefox to install it, and click "Allow user scripts" on the TRIF');
-      note('     tab it opens.');
-    }
-  }
-  if (targets.some((t) => t.safari)) { note('  Safari:'); for (const l of safariSteps(1)) note(`    ${l}`); }
+  firefoxAndSafariAside();
   sayThen();
 
-  return { ok, lines: shown(), ws, manifests, nodePath, mode, root, migration, targets, trif };
+  return { ok, lines: shown(), ws, manifests, nodePath, runtime: rt, mode, root, migration, targets, trif, store: null };
+
+  // (After Chrome's steps: Firefox's and Safari's, for the ones set up too.)
+  function firefoxAndSafariAside() {
+    if (targets.some((t) => t.firefox)) {
+      if (xpiUrl) {
+        note('  Firefox: if it was running before this setup, quit it completely and reopen it. Then open this');
+        note('     link in Firefox to install the TRIF add-on:');
+        note(`       ${xpiUrl}`);
+        note('     Then click "Allow user scripts" on the TRIF tab Firefox opens.');
+      } else {
+        note('  Firefox: if it was running before this setup, quit it completely and reopen it. Then open the');
+        note('     signed TRIF add-on (.xpi) in Firefox to install it, and click "Allow user scripts" on the TRIF');
+        note('     tab it opens.');
+      }
+    }
+    if (targets.some((t) => t.safari)) { note('  Safari:'); for (const l of safariSteps(1)) note(`    ${l}`); }
+  }
 }
 
 module.exports = {
   setup, recordPath, cleanPath, hostWrapperContent, cliWrapperContent, manifestFor, pickNodePath, shq, isExecutable,
-  chooseMode, installApp, sameTree, COPY_ITEMS, safariAgentContent, loadSafariAgent, openChromeExtensions,
+  chooseMode, chooseNode, downloadBudget, installApp, sameTree, COPY_ITEMS, safariAgentContent, loadSafariAgent, openChromeExtensions, openInChrome,
 };

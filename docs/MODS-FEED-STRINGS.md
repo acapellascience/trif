@@ -1,6 +1,8 @@
-# Mods feed strings (0.3.2): awaiting Tim
+# Mods feed strings (0.3.2, shipping in 0.4.0)
 
-**Awaiting Tim's OK.** New text people see for the mods feed (new versions of Tim's mods between TRIF
+**Approved 11-23 (functional copy, Tim delegated)**: every string below.
+
+New text people see for the mods feed (new versions of Tim's mods between TRIF
 releases, helper/lib/modsfeed.js). Nothing here is on main yet; it's on the `mods-feed` branch.
 Text only agents read (`trif update`, `trif doctor`, the helper log) isn't listed: it's Claude's call.
 

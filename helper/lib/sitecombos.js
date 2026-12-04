@@ -29,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const combos = require('./combinations');
 const { modSites } = require('./powers');
-const { hostInScope, cleanSplits } = require('./scope');
+const { inSite, cleanSplits } = require('./scope');
 
 // The sandbox's page-wide rules, as data: extension/pagewide.js, the one definition the sandbox refuses by
 // (the JSON between its markers).
@@ -55,7 +55,7 @@ const everywhere = (m) => (String(m.id || '').split('/')[0] === 'all-sites' && !
 function splitOf(m, splits) {
   const f = String(m.site || String(m.id || '').split('/')[0] || '').toLowerCase().replace(/^www\./, '');
   let best = null;
-  if (f && f !== 'all-sites') for (const s of splits || []) if (hostInScope(f, s) && (!best || s.length > best.length)) best = s;
+  if (f && f !== 'all-sites') for (const s of splits || []) if (inSite(f, s) && (!best || s.length > best.length)) best = s;
   return best;
 }
 function sharesSite(a, b, splits = []) {
@@ -120,19 +120,57 @@ function splitsOf(home) {
   return cleanSplits(Object.values(loadSwitches(home)).flatMap((v) => (v && Array.isArray(v.splits) ? v.splits : [])));
 }
 /**
+ * Which sites' mods chats on other sites may not read, as the browsers last said (visibility.js), together:
+ * a site any of them hides is hidden, one is shown only when none hides it; or null when none said. For a
+ * run that comes without its own (the side panel's always has it).
+ */
+function visibilityOf(home) {
+  const all = Object.values(loadSwitches(home)).map((v) => v && v.visibility).filter((v) => v && typeof v === 'object');
+  if (!all.length) return null;
+  const union = (k) => [...new Set(all.flatMap((v) => (Array.isArray(v[k]) ? v[k] : [])))];
+  const hidden = union('hidden');
+  return require('./visibility').cleanVisibility({ hidden, shown: union('shown').filter((x) => !hidden.includes(x)), sensitive: union('sensitive') });
+}
+/**
+ * Whether "Agent on this site" is Off for `host` on this computer, as the browsers last said (their user's
+ * choices and their sensitive lists; visibility.js agentLevelFor): Off in any of them is Off. For a run a
+ * paired phone starts (phonelink/remote.js), which has no panel to say it. A browser that never said its
+ * choices (an older extension) says nothing here; with none that did: not Off, as before.
+ */
+function agentOffAt(home, host) {
+  const { agentLevelFor } = require('./visibility');
+  return Object.values(loadSwitches(home)).some((v) => v && v.agentSites && typeof v.agentSites === 'object'
+    && agentLevelFor(host, { sites: v.agentSites, sensitive: (v.visibility && v.visibility.sensitive) || [] }) === 'off');
+}
+/**
+ * A browser's site settings when they change between two reports of its mods (host.js `siteSettings`): the
+ * same entry's `visibility` and `agentSites`, the rest as it was. Returns whether anything changed.
+ */
+function saveSiteSettings(home, browser, { visibility = undefined, agentSites = undefined } = {}) {
+  const was = loadSwitches(home)[browser];
+  return saveSwitches(home, browser, was && Array.isArray(was.known) ? was.known : [], was && Array.isArray(was.off) ? was.off : [], null, visibility, agentSites).changed;
+}
+/**
  * Records what's off in one browser (by its key), and (`splits`) the sensitive sites of their own it knows of.
  * Returns {changed, switchedOn: [ids that were off everywhere and are on now]}, which it also adds to
  * switched-on.json.
  */
-function saveSwitches(home, browser, known, off, splits = null) {
+function saveSwitches(home, browser, known, off, splits = null, visibility = undefined, agentSites = undefined) {
   const wasOff = offFn(home);
   const all = loadSwitches(home);
   const now = Date.now();
   for (const [k, v] of Object.entries(all)) if (!v || now - Number(v.at) > SWITCHES_DAYS * 86400000) delete all[k];
   const was = all[browser];
   const entry = { known: [...new Set(known)].sort(), off: [...new Set(off)].sort(), ...(splits !== null || (was && was.splits) ? { splits: cleanSplits(splits !== null ? splits : was.splits) } : {}) };
+  // (and which sites' mods chats on other sites may not read, visibility.js: for a run that comes without it)
+  const vis = visibility !== undefined ? require('./visibility').cleanVisibility(visibility) : (was && was.visibility) || null;
+  if (vis) entry.visibility = vis;
+  // (and the user's "Agent on this site" choices, for a run a paired phone starts: agentOffAt below)
+  const agent = agentSites !== undefined ? require('./visibility').cleanAgentSites(agentSites) : (was && was.agentSites) || null;
+  if (agent) entry.agentSites = agent;
   const same = was && JSON.stringify(was.known) === JSON.stringify(entry.known) && JSON.stringify(was.off) === JSON.stringify(entry.off)
-    && JSON.stringify(was.splits || []) === JSON.stringify(entry.splits || []);
+    && JSON.stringify(was.splits || []) === JSON.stringify(entry.splits || []) && JSON.stringify(was.visibility || null) === JSON.stringify(entry.visibility || null)
+    && JSON.stringify(was.agentSites || null) === JSON.stringify(entry.agentSites || null);
   all[browser] = { at: now, ...entry };
   try {
     const tmp = `${switchesFile(home)}.${process.pid}.tmp`;
@@ -192,7 +230,7 @@ const SEE = [['read-drafts', 'what you type'], ['keys', 'the keys you press'], [
 const ACT = [['click', null], ['write-drafts', 'write into your drafts'], ['page-events', 'signal the page\'s code'], ['go-to', 'take you to pages'],
   ['rewrite-requests', (s) => `change what ${s} receives`], ['block-events', 'keep some of what you do from the site']];
 const GO = [['write-drafts', 'your posts and drafts'], ['edit-uploads', 'pictures you post'], ['site-storage', (s) => `${s}'s storage`], ['click', 'clicks the site sees'],
-  ['page-events', 'the page\'s own code'], ['block-events', 'clicks the site sees'], ['image-variants', 'which pictures load'], ['preload', 'which pictures load'], ['embeds', 'which videos load'],
+  ['page-events', 'the page\'s own code'], ['block-events', 'clicks the site sees'], ['image-variants', 'which pictures load'], ['preload', 'which pictures load'], ['embeds', 'which videos load'], ['load', 'which addresses they load'],
   ['media', 'how media plays'], ['sound', 'sound']];
 const FLAGS = { sent: 'So something they read could be sent from your account.', post: 'So they could post for you.' };
 const HEADS = { act: (s) => `Your ${s} mods can:`, see: () => 'They can see:', go: () => 'It could end up in:' };
@@ -247,5 +285,5 @@ function siteOkFor(mod, mods, allowed = {}, splits = []) {
 
 module.exports = {
   PAGE_WIDE, comboOf, sharesSite, refusedPairs, shapeOf, sitesOf, siteMods, unionOf, keyFor, parseKey, approvedUnion, holding, reach, listsFor, siteNeeds, siteNeed, siteOkFor, clickWordsOf, FLAGS, HEADS,
-  loadSwitches, saveSwitches, offFn, splitsOf, splitOf, switchesFile, loadSwitched, saveSwitchedOn, switchedFile,
+  loadSwitches, saveSwitches, saveSiteSettings, agentOffAt, offFn, splitsOf, visibilityOf, splitOf, switchesFile, loadSwitched, saveSwitchedOn, switchedFile,
 };

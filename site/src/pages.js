@@ -1,4 +1,4 @@
-import { PRIVACY_HTML, PRIVACY_TITLE, PRIVACY_UPDATED } from './pages-data.js';
+import { PRIVACY_HTML, PRIVACY_TITLE, PRIVACY_UPDATED, STORE_URL } from './pages-data.js';
 
 // The pages timsrobot.com serves. Plain HTML and a few small scripts (the report and waitlist forms', and the
 // home page's demo tab: demo.js); nothing loaded from anywhere else.
@@ -97,6 +97,9 @@ export const ROBOT_SVG = `<svg class="robot" aria-hidden="true" xmlns="http://ww
 
 
 const REPO = 'https://github.com/acapellascience/trif';
+// Where Chrome's extension comes from: the Web Store listing once it's public (helper/lib/paths.js
+// STORE_LISTED, via build-pages.js), else the README's Load unpacked steps. /chrome redirects there.
+export const CHROME_INSTALL = STORE_URL || `${REPO}#install`;
 
 // The home page: the robot, the name and what it does, two links, what you need. Wider than the form.
 const HOME_STYLE = `
@@ -205,7 +208,7 @@ export function homePage({ head = '', tail = '', appUrl = PHONE_APP_URL } = {}) 
   <p class="tagline">Fix any website with your own coding agent.</p>
   <p class="small">Free and open source. In beta, for Mac.</p>${phoneAppLink(appUrl) ? `
   <p class="small phone-line">And for your phone: <a href="/phone">TRIF browser</a>, in beta on iPhone.</p>` : ''}
-  <p class="links"><a class="btn" href="${REPO}#install" target="_blank" rel="noopener">Get it</a><a class="btn plain" href="${REPO}" target="_blank" rel="noopener">GitHub</a></p>
+  <p class="links">${STORE_URL ? `<a class="btn" href="${STORE_URL}" target="_blank" rel="noopener">Add to Chrome</a>` : `<a class="btn" href="${REPO}#install" target="_blank" rel="noopener">Get it</a>`}<a class="btn plain" href="${REPO}" target="_blank" rel="noopener">GitHub</a></p>
 </section>
 <section class="two">
   <div>
@@ -214,7 +217,7 @@ export function homePage({ head = '', tail = '', appUrl = PHONE_APP_URL } = {}) 
       <li><b>A Mac</b> (Linux works too; not Windows yet)</li>
       <li><b>Chrome</b> 138 or newer, or <b>Firefox</b></li>
       <li><b>Node</b> 18 or newer</li>
-      <li><b>A coding agent:</b> Claude Code or Codex, on your own account, or an open model (experimental)</li>
+      <li><b>A coding agent:</b> Claude Code or Codex, on your own account, or an open model</li>
     </ul>
   </div>
   <div>
@@ -224,7 +227,7 @@ export function homePage({ head = '', tail = '', appUrl = PHONE_APP_URL } = {}) 
 </section>`, {
     style: HOME_STYLE + DEMO_STYLE,
     head,
-    after: `\n<footer><a href="/notes/the-internet-is-bad" title="the internet is bad but now we can fix it">TIIBBNWCFI</a><a href="${REPO}" target="_blank" rel="noopener">GitHub</a><a href="/report" target="_blank" rel="noopener">Report a problem</a><a href="/windows" target="_blank" rel="noopener">Windows</a><a href="/privacy">Privacy</a></footer>` +
+    after: `\n<footer><a href="/notes/the-internet-is-bad" title="the internet is bad but now we can fix it">TIIBBNWCFI</a><a href="${REPO}" target="_blank" rel="noopener">GitHub</a><a href="/report" target="_blank" rel="noopener">Report a problem</a><a href="/windows" target="_blank" rel="noopener">Windows</a><a href="/support">Support</a><a href="/privacy">Privacy</a></footer>` +
       '\n<button type="button" class="demo-tab" hidden>Try the demo</button>\n<script src="/space.js" defer></script>\n<script src="/demo.js" defer></script>' + tail,
   }).replace('<main>', '<main class="home">');
 }
@@ -369,8 +372,9 @@ export const WINDOWS_JS = `(() => {
 })();
 `;
 
-// The privacy policy (store/PRIVACY.md, made into HTML by build-pages.js): what the Chrome Web Store listing
-// and the phone app's TestFlight page link to, so it must load (and say what TRIF does: store/REVIEW_RISKS.md).
+// The privacy policy (store/PRIVACY.md, made into HTML by build-pages.js) and the support page: what the Chrome
+// Web Store listing (and, the policy, the phone app's TestFlight page) link to, so they must load (and say what
+// TRIF does: store/REVIEW_RISKS.md).
 const DOC_STYLE = `
 main.doc { max-width: 760px; }
 .doc h2 { font-size: 20px; margin: 32px 0 8px; letter-spacing: -0.01em; }
@@ -394,6 +398,33 @@ ${DOC_NAV}
 <h1>${PRIVACY_TITLE.replace(/^TRIF privacy policy$/, 'Privacy policy')}</h1>
 <p class="lead">Last updated: ${PRIVACY_UPDATED}</p>
 ${PRIVACY_HTML}`, { style: DOC_STYLE }).replace('<main>', '<main class="doc">');
+
+export const SUPPORT = page('Support · TRIF', `
+${DOC_NAV}
+<h1>Support</h1>
+<p class="lead">Help with Tim's Robot Internet Fixer.</p>
+<h2>Installing</h2>
+<ol>
+  <li>${STORE_URL ? `Add TRIF to Chrome from the <a href="${STORE_URL}">Chrome Web Store</a>.` : `Add TRIF to Chrome: the <a href="${REPO}#install">install steps</a> say how.`}</li>
+  <li>Install the helper, the small program on your computer that TRIF talks to. In a terminal: <code>curl -fsSL https://timsrobot.com/install.sh | sh</code> (no Node.js needed; with Node 18 or newer, <code>npx timsrobot setup</code> works too)</li>
+  <li>On the TRIF setup tab, turn on <b>Allow User Scripts</b>, then open any website and click the TRIF icon.</li>
+</ol>
+<p>Firefox, Safari and Linux: see the <a href="${REPO}#install">install steps</a>.</p>
+<h2>If something's wrong</h2>
+<ul>
+  <li>In a terminal, <code>~/.trif/bin/trif doctor</code> checks every part of TRIF and says how to fix what isn't working.</li>
+  <li>The side panel says "The TRIF helper isn't connected": run <code>curl -fsSL https://timsrobot.com/install.sh | sh</code> again (it keeps your mods and settings), then restart Chrome.</li>
+  <li>Mods don't run: turn on <b>Allow User Scripts</b> for TRIF on its page in <code>chrome://extensions</code>, and turn TRIF on for the site in its side panel.</li>
+  <li>TRIF is installed twice (loaded unpacked and from the Chrome Web Store): turn your sites on in the Web Store's TRIF, then remove the other one. Its side panel says when.</li>
+</ul>
+<h2>Asking for help</h2>
+<ul>
+  <li><b>Report a problem</b> in the side panel, or the <a href="/report">report form</a>: it goes to Tim, and you see everything it includes before you send it.</li>
+  <li>Email <a href="mailto:reports@timsrobot.com">reports@timsrobot.com</a>.</li>
+  <li>Bugs and ideas on <a href="${REPO}/issues">GitHub</a>.</li>
+</ul>
+<p>What TRIF does with your data: the <a href="/privacy">privacy policy</a>.</p>`, { style: DOC_STYLE }).replace('<main>', '<main class="doc">');
+
 // /phone: the phone app (its link, with a code beside it on a computer) and, both optional, what can be added to it:
 // harnesses and Tim's mods (site/phone/, built into phone-files.js by build-phone.js). Plain HTML, no script: each
 // item's Add to TRIF is its trif://add link (built at build time), and on a computer, where that link goes nowhere, a
@@ -405,7 +436,7 @@ ${PRIVACY_HTML}`, { style: DOC_STYLE }).replace('<main>', '<main class="doc">');
 // v=2 package link), a code of /phone#<package> on a computer, a .zip of its files, and inside, folded, each mod with
 // its own link and file.
 //
-// DRAFT (Tim's words, marked "DRAFT" where they are): the packages' descriptions (packages.json) and the Tim's mods
+// Tim's words, settled 12-02: the packages' descriptions (packages.json) and the Tim's mods
 // line. The empty line and the line while there's no link yet: settled 12-02 (functional, Claude; Tim delegated), as
 // is "Harness your chatbot into a TRIFbot." here (the app's line, as a sentence).
 // The rest (how to, labels, buttons) is functional copy; the lead, the beta lines and "With your computer" are the
@@ -486,7 +517,7 @@ function phonePackage(p, mods) {
 <article class="item pack" id="${p.id}">
   <h4>${esc(p.name)}</h4>
   <p class="for">For <b>${esc(p.site)}</b> · ${n} mod${n === 1 ? '' : 's'}</p>
-  <!-- DRAFT (Tim's words): site/phone/packages.json -->
+  <!-- Tim's words (12-02): site/phone/packages.json -->
   <p class="desc">${esc(p.description)}</p>
   <div class="act">
     <a class="btn add" href="${esc(p.link)}">Add all to TRIF</a>
@@ -538,7 +569,7 @@ export function phonePage(appUrl = PHONE_APP_URL, { harnesses = PHONE_HARNESSES,
 <div class="items">${harnesses.map(phoneItem).join('')}
 </div>
 <h3 id="mods">Tim's mods</h3>
-${mods.length ? `<!-- DRAFT (Tim's words) -->
+${mods.length ? `<!-- Tim's words (12-02) -->
 <p>The mods Tim made for his own phone, one package for each site. Add a whole package, or open it and pick.</p>
 <div class="items">${packages.map((p) => phonePackage(p, mods)).join('')}${loose.map(phoneItem).join('')}
 </div>` : `<p class="empty">None here yet: Tim is picking which of his mods to share.</p>`}

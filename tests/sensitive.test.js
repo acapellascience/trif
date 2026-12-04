@@ -79,7 +79,9 @@ test('which mods run on a sensitive site: only its own, and they run only there;
   const parent = L.limitToSites(mod('google.com/dark', ['*://*.google.com/*']), on, m);
   assert.deepEqual(parent.matches, ['*://*.google.com/*']);
   // (google.com's sites apart: Gmail, Docs and Drive)
-  const apart = ['*://*.docs.google.com/*', '*://*.drive.google.com/*', '*://*.mail.google.com/*', '*://docs.google.com/*', '*://drive.google.com/*', '*://mail.google.com/*'];
+  // (with the sign-in services since 11-23: accounts.google.com, myaccount.google.com)
+  const apart = ['*://*.accounts.google.com/*', '*://*.docs.google.com/*', '*://*.drive.google.com/*', '*://*.mail.google.com/*', '*://*.myaccount.google.com/*',
+    '*://accounts.google.com/*', '*://docs.google.com/*', '*://drive.google.com/*', '*://mail.google.com/*', '*://myaccount.google.com/*'];
   assert.deepEqual(parent.excludes, apart);
   assert.match(parent.hash, /\|apart:/, 'it re-registers when the sites apart change');
   assert.equal(L.limitToSites(mod('google.com/gmail', ['*://mail.google.com/*']), on, m), null, 'a parent\'s mod for the host: nowhere');
@@ -103,6 +105,34 @@ test('which mods run on a sensitive site: only its own, and they run only there;
   assert.match(guard('https://mail.google.com/', 'google.com', ['google.com'], null, ['mail.google.com']), /a site of its own, and this agent run is limited to google\.com/);
 });
 
+// A sensitive site's phone twin (sites/phone~claude.ai/: Tim, 11-19, a phone mod synced for claude.ai that the
+// phone view's panel didn't list and didn't run): its home is the site itself, so its mods run there, and only
+// there, as the site's own do; a phone mod of the parent doesn't reach a sensitive site apart under it.
+test('a sensitive site\'s phone twin: its mods run on the site, only there; its home is the site; the parent\'s twin skips it', async () => {
+  const L = await lib();
+  const m = L.sensitiveSites();
+  const mod = (id, matches) => ({ id, matches, hash: 'h' });
+  assert.ok(m.isSensitive('claude.ai'), 'claude.ai is a sensitive site (TRIF\'s list)');
+  const meadow = mod('phone~claude.ai/meadow', ['https://claude.ai/*', 'https://*.claude.ai/*']);
+  assert.equal(L.modHome(meadow, m), 'claude.ai', 'a phone twin\'s home is its site');
+  const lm = L.limitToSites(meadow, ['claude.ai'], m);
+  assert.ok(lm, 'it runs on claude.ai (it was null: listed nowhere, registered nowhere)');
+  assert.deepEqual(lm.matches, ['https://*.claude.ai/*', 'https://claude.ai/*']);
+  assert.deepEqual(lm.usedSites, ['claude.ai']);
+  assert.deepEqual(L.limitToSites(mod('phone~claude.ai/wide', ['*://*/*']), ['claude.ai', 'x.com'], m).usedSites, ['claude.ai'], 'a sensitive twin\'s mod: only on its site');
+  // a sensitive host under a registrable domain: the twin of mail.google.com is its own, google.com's twin skips it
+  const on = ['google.com', 'mail.google.com'];
+  const gmail = L.limitToSites(mod('phone~mail.google.com/calm', ['*://*.google.com/*']), on, m);
+  assert.deepEqual(gmail.matches, ['*://*.mail.google.com/*', '*://mail.google.com/*'], 'the sensitive twin\'s mod: only its site');
+  assert.equal(gmail.excludes, undefined, 'its own site isn\'t excluded from it');
+  const parent = L.limitToSites(mod('phone~google.com/dark', ['*://*.google.com/*']), on, m);
+  assert.ok(parent.excludes.includes('*://mail.google.com/*'), 'the parent\'s twin skips the site apart');
+  assert.equal(L.limitToSites(mod('phone~google.com/gmail', ['*://mail.google.com/*']), on, m), null, 'and a parent twin\'s mod for it: nowhere');
+  // a twin of a site that isn't sensitive: as before
+  assert.deepEqual(L.limitToSites(mod('phone~x.com/a', ['*://*.x.com/*']), ['x.com'], m).usedSites, ['x.com']);
+  assert.equal(L.modHome(mod('phone~all-sites/a', ['*://*/*']), m), null);
+});
+
 test('the upgrade\'s plan: a new user\'s sensitive sites are blocked; one the user\'s mods reach is asked about; one in use is left; once each', async () => {
   const L = await lib();
   const hosts = L.sensitiveListSites();
@@ -116,7 +146,8 @@ test('the upgrade\'s plan: a new user\'s sensitive sites are blocked; one the us
   const mods = [mod('google.com/dark', ['*://*.google.com/*']), mod('google.com/maps', ['*://maps.google.com/*']), mod('www.google.com/x', ['*://www.google.com/*', '*://mail.google.com/inbox/*']), mod('all-sites/big', ['<all_urls>'])];
   p = L.sensitivePlan({ hosts, mods, sitesOn: ['google.com'] });
   assert.deepEqual(p.ask.filter((x) => x.host === 'mail.google.com'), [{ host: 'mail.google.com', parent: 'google.com', why: 'email', mods: ['google.com/dark', 'www.google.com/x'], allSites: ['all-sites/big'] }]);
-  assert.deepEqual(p.ask.filter((x) => x.host !== 'mail.google.com').map((x) => [x.host, x.why, x.mods]), [['docs.google.com', 'your files', ['google.com/dark']], ['drive.google.com', 'your files', ['google.com/dark']]]);
+  assert.deepEqual(p.ask.filter((x) => x.host !== 'mail.google.com').map((x) => [x.host, x.why, x.mods]), [['accounts.google.com', '', ['google.com/dark']], ['docs.google.com', 'your files', ['google.com/dark']], ['drive.google.com', 'your files', ['google.com/dark']],
+    ['myaccount.google.com', '', ['google.com/dark']]]); // (the first and last since 11-23)
   assert.ok(!p.block.includes('mail.google.com') && p.done.includes('mail.google.com'));
   // (another site apart's mods aren't the parent's: Gmail's own isn't offered to Docs)
   assert.deepEqual(L.sensitivePlan({ hosts, mods: [...mods, mod('mail.google.com/calm', ['*://*.google.com/*'])], sitesOn: ['google.com'] }).ask.find((x) => x.host === 'docs.google.com').mods, ['google.com/dark']);
@@ -276,4 +307,41 @@ test('Keep TRIF on there: the parent\'s mods copied into the host\'s folder, nam
   // never a registrable domain, never nonsense
   assert.throws(() => splitSensitive(ws, 'google.com', []), /can be a site of its own/);
   assert.throws(() => splitSensitive(ws, '../etc', []), /can be a site of its own/);
+});
+
+// Tim's yes of 23 November: the sign-in services and github.com are on TRIF's list.
+// An account's own pages (its password, its recovery addresses, its keys and tokens) hold more than most sites
+// that were on it.
+test('the sign-in services and github.com are sensitive sites: the agent Off, each a site of its own, blocked for a new user', async () => {
+  const L = await lib();
+  const A = await import('../extension/agentsites.js');
+  const NEW = ['accounts.google.com', 'myaccount.google.com', 'login.microsoftonline.com', 'login.live.com', 'account.microsoft.com', 'appleid.apple.com', 'account.apple.com', 'github.com'];
+  const m = L.sensitiveSites();
+  for (const host of NEW) {
+    const lv = A.agentLevel(`https://${host}/x`, {});
+    assert.deepEqual([lv.level, lv.by], ['off', 'sensitive'], host);
+    assert.ok(m.isSensitive(host), `${host} is a sensitive site`);
+    assert.equal(m.scopeOf(host), host, `${host} is a site of its own`);
+    assert.ok(L.sensitiveListSites().includes(host));
+  }
+  // their subdomains with them; their neighbours and parents not
+  assert.equal(A.agentLevel('gist.github.com', {}).level, 'off');
+  assert.equal(m.scopeOf('gist.github.com'), 'github.com');
+  for (const host of ['tim.github.io', 'github.blog', 'google.com', 'www.google.com', 'maps.google.com', 'apple.com', 'www.microsoft.com', 'live.com']) assert.equal(A.agentLevel(host, {}).level, 'ask', host);
+  // the user's own choice still comes first, and a parent's choice doesn't raise one
+  assert.equal(A.agentLevel('github.com', { sites: { 'github.com': 'run' } }).level, 'run');
+  assert.equal(A.agentLevel('accounts.google.com', { sites: { 'google.com': 'run' } }).level, 'off');
+  // the update's step: blocked where nothing of the user's reaches; left alone where TRIF is on for it or it has
+  // mods; asked about where the parent's mods reach it
+  const mod = (id, matches) => ({ id, matches });
+  let p = L.sensitivePlan({ hosts: NEW });
+  assert.deepEqual([...p.block].sort(), [...NEW].sort());
+  assert.deepEqual(p.ask, []);
+  p = L.sensitivePlan({ hosts: NEW, sitesOn: ['github.com'], mods: [mod('github.com/wide', ['*://github.com/*'])] });
+  assert.ok(!p.block.includes('github.com') && !p.ask.some((x) => x.host === 'github.com') && p.done.includes('github.com'), 'github.com in use: as it is');
+  p = L.sensitivePlan({ hosts: NEW, sitesOn: ['google.com'], mods: [mod('google.com/dark', ['*://*.google.com/*'])] });
+  assert.deepEqual(p.ask.map((x) => [x.host, x.parent, x.mods]), [['accounts.google.com', 'google.com', ['google.com/dark']], ['myaccount.google.com', 'google.com', ['google.com/dark']]]);
+  assert.ok(!p.block.includes('accounts.google.com'));
+  // a run on the parent can't reach one (the helper's side: a site apart)
+  assert.equal(scope.scopeOf('accounts.google.com', ['accounts.google.com']), 'accounts.google.com');
 });

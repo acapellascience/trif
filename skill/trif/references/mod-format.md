@@ -16,7 +16,7 @@ One file per customization: a header, then the mod.
 // @name        Hide reposts
 // @description Removes reposts from the X home timeline
 // @match       https://x.com/*
-// @match       https://twitter.com/*
+// @run-at      document-start
 // @risk        1 hides promoted posts, so their ad impressions never report
 // ==/WebMod==
 (() => {
@@ -27,7 +27,10 @@ One file per customization: a header, then the mod.
 - **One mod per customization**, `sites/<site>/<mod>.js`, named for what it does. Its id is `<site>/<mod>`.
   Separate mods can be switched off separately.
 - Header defaults: `@match` = the folder's site and its subdomains; `@run-at document-start`; `@name` = file
-  name. `@match`/`@exclude` repeat (Chrome match patterns).
+  name. `@match`/`@exclude` repeat (Chrome match patterns). Add a `@match` only for a domain the site really
+  serves pages on (amazon.ca beside amazon.com), not one that only redirects (twitter.com goes to x.com).
+- `@id <id>`: TRIF adds it when it writes a mod. Keep that line as it is when you edit; never write or copy one
+  (a copy is taken for the same mod). To rename, change `@name` and leave the file name.
 - `@description`: **4 to 9 plain words** on what the user will see. Always include it; update it when the mod
   changes.
 - `@risk <0|1|2> <why>`: see "Account safety". Always include it.
@@ -47,11 +50,11 @@ A mod runs wherever its `@match` says; its folder is its home.
 
 ### Phone mods
 
-The panel's "Edit for mobile" opens TRIF's phone view: the tab in a phone-wide window where the site sees an
+The panel's phone button, "Switch to phone view", opens TRIF's phone view: the tab in a phone-wide window where the site sees an
 iPhone (Safari's user agent, touch, no hover) and shows its mobile layout. It's a TRIF of its own:
 - Phone mods go in the site's phone twin, `sites/phone~<site>/` (`trif new phone~x.com <name>`), the only
   folder a phone-view chat can write. They run only in the phone view, never in a desktop tab. Their `@match`
-  is the site's own (`*://x.com/*`).
+  is the site's own (`*://x.com/*`). Phone mods for every site: `sites/phone~all-sites/` (`@match` `*://*/*`).
 - The site's desktop mods (`sites/<site>/`) are there to read, not change. To bring one to the phone,
   read it for the idea, then build it again for the mobile page: look at the phone tab (`trif tabs` marks it
   `phone`; `--tab`) and assume none of its selectors, elements, routes or data carry over.

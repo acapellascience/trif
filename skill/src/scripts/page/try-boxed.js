@@ -15,7 +15,7 @@
 //   }}, { style: { width: 700 } })        // the style section's values, if it has one (its CSS: try-style.js)
 //   await __trifBox.report()              what it did: errors, logs, what it changed, what was refused
 //   __trifBox.undo()                      the page back as it was (timers and observers stopped)
-//   __trifBox.checkFilter(before, after)  for site-data: does `after` only remove or reorder what `before` had?
+//   __trifBox.checkFilter(before, after)  for site-data: is `after` only `before` taken out of, reordered, whole items moved?
 (() => {
   if (window.__trifBox) { try { window.__trifBox.undo(); } catch { /* a page that changed it */ } }
   const W = window;
@@ -256,7 +256,7 @@
     audio: power('audio', 'sound'), searchBox: power('searchBox', 'search-box'), channel: power('channel', 'mods'), block: power('block', 'block-events'),
     signal: power('signal', 'page-events'), storage: power('storage', 'site-storage'), goTo: power('goTo', 'go-to'), reload: power('reload', 'go-to'),
     imageVariant: power('imageVariant', 'image-variants'), onUpload: power('onUpload', 'edit-uploads'), embed: power('embed', 'embeds'), localFonts: power('localFonts', 'local-fonts'),
-    filterEmbedded: power('filterEmbedded', 'site-data'), filterGlobal: power('filterGlobal', 'site-data'),
+    filterEmbedded: power('filterEmbedded', 'site-data'), filterGlobal: power('filterGlobal', 'site-data'), load: power('load', 'load'),
   };
 
   // ---- what the box doesn't have reads as undefined (the `with (__trifBox.scope)` line); timers are tracked
@@ -309,14 +309,16 @@
     return { undone: n, left: D.querySelectorAll('[data-trif-box-try], [data-trif-box-try-wrap]').length };
   }
 
-  /** site-data's rule (BOXED.md): every string, number and boolean in `after`, and every key, was in `before`, no more times. */
+  /**
+   * site-data's rule (BOXED.md; extension/sitedata.js, whose function is copied below by skill/build.js): only taken
+   * out, reordered, or whole items moved, each kept value where the site put it. {ok} or {ok: false, why}.
+   */
   function checkFilter(before, after) {
-    const count = (v, m) => { if (v && typeof v === 'object') { for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v)) m.set(`key:${k}`, (m.get(`key:${k}`) || 0) + 1); count(x, m); } } else if (v !== null && v !== undefined) { const k = `${typeof v}:${v}`; m.set(k, (m.get(k) || 0) + 1); } return m; };
-    const had = count(before, new Map());
-    const has = count(after, new Map());
-    const extra = [...has].filter(([k, n]) => n > (had.get(k) || 0)).map(([k]) => clip(k, 80));
-    return extra.length ? { ok: false, added: extra.slice(0, 10), why: 'TRIF would keep the original response: a filter may only remove or reorder' } : { ok: true };
+    let why;
+    try { why = siteDataMismatch(before, after, (s, u) => typeof s === 'string' && typeof u === 'string' && u.includes('?') && s.length < u.length && u.startsWith(s.split('?')[0])); } catch (e) { why = 'it was too deep to check'; }
+    return why ? { ok: false, why: `TRIF would keep the original response: a filter may only take things out, reorder a list's items or move whole items intact, and ${why}` } : { ok: true };
   }
+  // SITE_DATA_RULE (skill/build.js puts extension/sitedata.js's function here)
 
   window.__trifBox = { run, report, undo, checkFilter, scope, get filters() { return st.filters.slice(); } };
   return 'try-boxed ready: await __trifBox.run(async function (trif, page) { with (__trifBox.scope) { …the mod… } }, { style, powers })';

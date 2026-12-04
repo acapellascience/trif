@@ -107,3 +107,24 @@ Only break runs (stop message):
 
 - **At work:** if your company's Codex or Claude Code settings won't let TRIF use its sandbox, TRIF asks
   before going on without it.
+
+## 0.4.0 (11-27, settled 12-02): settings TRIF can't see into, and a check that fails
+
+**Status: settled 12-02** (functional copy, written by Claude; not in docs/0.4.0-WORDS-TO-APPROVE.md). D1–D4 are
+windows-security's drafts 3c–3f (docs/WINDOWS-STRINGS.md on that branch), word for word, with the Mac's
+paths. They show when an organization's settings are ones TRIF can't check: a Claude Code `policyHelper` (a
+program whose output becomes the policy), or Codex's managed files and MDM keys on the computer (TOML, which
+TRIF doesn't read through). Where: `helper/lib/agents/claude-managed.js` `effects`,
+`helper/lib/agents/codex-managed.js` `check`, `codex.js` `withoutSandboxMessage` / `brokenMessage` (the
+open-model agent uses the same), `runs.js` `_preflight`, `extension/sidepanel.js` `sandboxCardText`.
+
+| # | Text | Where |
+|---|---|---|
+| D1 | `come from a program (<path>) whose answer TRIF can’t check`, one more Claude Code phrase: in the card's line `Your company’s settings come from a program (<path>) whose answer TRIF can’t check.` and the chat's `Your organization's Claude Code settings come from a program (<path>) whose answer TRIF can’t check, which replaces TRIF's sandbox, so TRIF stopped the run before Claude Code started. …` (the rest as now) | a `policyHelper` in `/Library/Application Support/ClaudeCode/managed-settings.json`, a drop-in beside it, or the MDM profile (not in server-managed settings, which Claude Code doesn't run it from) |
+| D2 | `on this computer (<files>) can change Codex’s tools and sandbox, which TRIF can’t check`, the Codex card's reason line: `Your company’s settings on this computer (<files>) can change Codex’s tools and sandbox, which TRIF can’t check.` | the "Use Codex anyway" card, when `/etc/codex/requirements.toml`, `/etc/codex/managed_config.toml` or the system config `/etc/codex/config.toml` has settings in it, or the MDM profile's `config_toml_base64` / `requirements_toml_base64` (`<files>`: the paths, a key as `/Library/Managed Preferences/com.openai.codex.plist (requirements_toml_base64)`) |
+| D3 | `Your organization's Codex settings on this computer (<files>) can change Codex’s tools and sandbox, which TRIF can’t check, so TRIF stopped the run before Codex started. To let Codex work under your company's settings instead, choose “Use Codex anyway” in TRIF's side panel. Another agent works with TRIF's sandbox.` | the chat and `trif agent run`, the same case, before the user has chosen |
+| D4 | `Your organization's Codex settings can’t be read by TRIF (<where>), so chats with Codex can't work in TRIF's side panel. Try another agent, or work with Codex in a terminal in ~/.trif.` | the chat, when one of those files or the profile is there but TRIF can't read it (no card: the run doesn't start) |
+| D5 | **changed**: the card's closing sentence in the D2 case is `Another agent works with TRIF’s sandbox.` (the open-model card's existing sentence), not `A personal Codex login, or another agent, works with TRIF’s sandbox.`: settings on the computer apply to every login, so a personal one doesn't get TRIF's sandbox back. Codex's own notice (a ChatGPT workspace's requirements, no file seen) keeps the personal-login sentence. | the "Use Codex anyway" card |
+| D6 | `TRIF couldn't check your organization's <Agent> settings (<why>), so it stopped the run before <Agent> started. Try another agent, or work with <Agent> in a terminal in ~/.trif.` (`<why>`: the error, e.g. `couldn't read …`; `no answer` when the check gave none) | the chat and `trif agent run`, when the check before a Claude Code, Codex or open-model run fails: the run no longer goes on unchecked |
+
+| D7 | **changed**: Claude Code's card and stop message end `Another agent works with TRIF’s sandbox.` (the message: `… in TRIF's side panel. Another agent works with TRIF's sandbox.`), not `A personal Claude Code login, or another agent, works with TRIF’s sandbox.`, when the loosening settings are a managed file, a drop-in or the MDM profile: they apply to every login. Server-managed settings alone (they follow the login) keep the personal-login sentence. | the "Use Claude Code anyway" card, the chat and `trif agent run` (`claude-managed.js` `check` `machine`, `claude.js` `withoutSandboxMessage`) |

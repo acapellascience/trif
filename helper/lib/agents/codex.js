@@ -46,7 +46,14 @@ const PROFILE = 'trif-run';
 // 0.166 and a stand-in profile). TRIF's own keys are never there (keyring); these case-insensitive globs
 // keep out the usual API key variables a profile may still export. (Not *TOKEN*: TRIF_RUN_TOKEN must get
 // through.)
-const EXCLUDED_VARS = ['*_API_KEY', '*_API_TOKEN', '*_ACCESS_TOKEN', '*_AUTH_TOKEN', '*_SECRET_KEY'];
+// And the other usual secrets of a shell profile: any name that ends in _KEY or has _SECRET or _PASSWORD in
+// it, a database's address (its password is in it), and tokens. Not *_TOKEN, for TRIF_RUN_TOKEN, and the
+// globs have no "but not": the common ones by name, and by their shape every longer one (three or more
+// parts before TOKEN, which TRIF's own never has). Nothing TRIF sets for a run matches
+// (tests/guards-helper.test.js).
+const EXCLUDED_VARS = ['*_API_KEY', '*_API_TOKEN', '*_ACCESS_TOKEN', '*_AUTH_TOKEN', '*_SECRET_KEY',
+  '*_KEY', '*_SECRET*', '*_PASSWORD*', 'DATABASE_URL',
+  'GITHUB_TOKEN', 'GH_TOKEN', 'GITLAB_TOKEN', 'NPM_TOKEN', 'HF_TOKEN', '*_SESSION_TOKEN', '*_BOT_TOKEN', '*_*_*_TOKEN'];
 const MIN_VERSION = [0, 138, 0]; // permission profiles
 // Features on by default in Codex 0.166 that act outside the sandbox: ChatGPT apps (connectors on the
 // user's account), plugins, browser and computer use, image generation, MCP installs for skills, hooks.
@@ -309,6 +316,21 @@ function orgMessages({ personal }) {
   };
 }
 Object.assign(adapter, orgMessages({ personal: true }));
+
+// An organization's managed Codex settings on this computer (/etc/codex/requirements.toml and
+// managed_config.toml, the Mac's MDM profile: codex-managed.js) sit above the `-c` values that keep a run in
+// TRIF's profile, so before each run runs.js asks preflight, as for Claude Code (claude.js): there, the run
+// stops unless the user chose "Use Codex anyway"; one that can't be read, it stops. The open-model agent
+// (codex-oss.js) is the same Codex: the same check and messages.
+adapter.preflight = (opts) => require('./codex-managed').check(opts);
+const both = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] || '');
+// (no personal login here: files on the computer apply to every login)
+adapter.withoutSandboxMessage = (pre) =>
+  `Your organization's Codex settings ${both(pre.loosens)}, so TRIF stopped the run before Codex started. ` +
+  'To let Codex work under your company\'s settings instead, choose “Use Codex anyway” in TRIF\'s side panel. Another agent works with TRIF\'s sandbox.';
+adapter.brokenMessage = (pre) =>
+  `Your organization's Codex settings ${both(pre.breaks)}, so chats with Codex can't work in TRIF's side panel. ` +
+  'Try another agent, or work with Codex in a terminal in ~/.trif.';
 
 // Under the organization's profile: what the run's commands, edits and errors say, for withoutsandbox.js
 // blockedText (`trif` can't reach the helper, a write to sites/ refused).

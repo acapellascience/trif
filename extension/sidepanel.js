@@ -3,26 +3,51 @@
 // chrome.storage.local `chat:<site>`; this page renders that record and reacts to storage changes.
 // See docs/PROTOCOL.md, "Side panel and agent runs".
 
-import { siteForUrl, modAppliesTo, modSites, isMultiSite, offOnSite, normalizeOffSites, scopeFor, hostInScope, limitToSites, withOffSites, modGroup, GROUPS, GROUP_NAMES, groupWord, groupOffOn, offSitesFor, normalizeGroupsOff, FIREFOX, SAFARI, BROWSER, setBrowser, SETUP_COMMAND, PHONE_PREFIX, isPhoneMod,
+import { SEE_TAB_TITLE, seeTabWhere } from './capturegrant.js';
+import { siteForUrl, modAppliesTo, modSites, isMultiSite, offOnSite, normalizeOffSites, scopeFor, hostInScope, inSite, limitToSites, withOffSites, modGroup, GROUPS, GROUP_NAMES, groupWord, groupOffOn, offSitesFor, normalizeGroupsOff, FIREFOX, SAFARI, BROWSER, setBrowser, SETUP_COMMAND, RESETUP_COMMAND, PHONE_PREFIX, isPhoneMod,
   SITE_ACCESS, siteOrigins, siteState, hasSiteAccess, sensitiveSites, splitForPage,
   normalizeModOrder, orderMods, moveId, setModOrder,
   normalizeSettings, normalizePicks, siteSettings, withoutModel, panelQuery, panelWindowBounds, rememberScreen,
   ROBOTLESS, isRobotless, switchableAgents, pastedModName, pastedFileName } from './lib.js';
 import { setMarkdown, unwrapMarkdown } from './markdown.js';
 import { createLogin } from './login.js';
-import { agentLevel, agentSiteOf, sensitiveList } from './agentsites.js';
+import { agentLevel, agentSiteOf, sensitiveList, modsReadable, modsSiteOf } from './agentsites.js';
 import { modIcons, levelWords, modLevel } from './modlevel.js';
+import { ALLOW_WAIT_MS, changedUnderHand } from './approvalguard.js';
+import { splitInvisible } from './invisibles.js';
 import { iconSvg } from './icons.js';
 import { loadExplain, term, warningByLine, moreText } from './explain.js';
 import { modSwitch, syncSwitches, shownEnabled, switchError, enabledIn, onSwitchChange } from './modswitch.js';
 import { mountOpenModel, renderOpenModel, openModelKeyMissing, watchOpenModel } from './openmodel.js';
+import { createPhoneLink, renderPhoneLink, TEXT as PHONE_TEXT } from './phonelink.js';
+import { mountDictation } from './dictation.js';
 
 const $ = (sel) => document.querySelector(sel);
 const chatKey = (site) => `chat:${site}`;
 const emptyChat = () => ({ sessionId: null, agent: null, messages: [], run: null, last: null });
 
+// Wording for messages typed while the agent works (drafts: docs/CHAT-QUEUE-STRINGS.md).
+const QUEUE_WORDS = {
+  sendTitle: 'Send when your agent is done',
+  waits: 'Sends when your agent is done',
+  stopping: 'Sends as soon as your agent has stopped',
+  stopped: 'Not sent: your agent stopped first',
+  sending: 'Sending…',
+  sendNow: 'Send now',
+  remove: 'Don’t send this',
+  edit: 'Click to edit',
+  pushed: 'Sent while your agent was working',
+};
+// A sent message's note of what was in view (background.js inViewFor, inview.js): drafts, docs/IN-VIEW-STRINGS.md.
+const IN_VIEW_WORDS = {
+  chip: 'with what’s in view',
+  shot: 'Your agent also got a screenshot of the page as you saw it, and a list of what was on screen.',
+  outline: 'Your agent also got a list of what was on screen (no screenshot).',
+};
+
 const ui = {
   modsMore: document.getElementById('mods-more'), modsMenu: document.getElementById('mods-menu'), importMod: document.getElementById('import-mod'), pasteMod: document.getElementById('paste-mod'), exportSite: document.getElementById('export-site'),
+  modsReadable: document.getElementById('mods-readable'), modsReadableList: document.getElementById('mods-readable-list'),
   siteFilesBox: document.getElementById('site-files-box'), siteFilesSummary: document.getElementById('site-files-summary'),
   importFile: document.getElementById('import-file'), siteFiles: document.getElementById('site-files'), dropOverlay: document.getElementById('drop-overlay'), dropText: document.getElementById('drop-text'),
   agentLevel: document.getElementById('agent-level'), agentSiteNote: document.getElementById('agent-site-note'),
@@ -31,6 +56,10 @@ const ui = {
   sensitiveReset: document.getElementById('sensitive-reset'), sensitiveNote: document.getElementById('sensitive-note'),
   waitingBadge: document.getElementById('waiting-badge'),
   phoneBtn: $('#phone-btn'), phoneNote: $('#phone-note'), phoneNoteText: $('#phone-note-text'), phoneBack: $('#phone-back'),
+  phoneMenu: $('#phone-menu'), phoneMenuView: $('#phone-menu-view'), phoneMenuSync: $('#phone-menu-sync'),
+  phoneNav: $('#phone-nav'), phoneNavBack: $('#phone-nav-back'), phoneNavForward: $('#phone-nav-forward'), phoneNavReload: $('#phone-nav-reload'), phoneNavUrl: $('#phone-nav-url'),
+  phoneWidth: $('#phone-width'), phoneHint: $('#phone-hint'), phoneHintText: $('#phone-hint-text'), phoneHintClose: $('#phone-hint-close'), toast: $('#toast'),
+  phoneSync: $('#phone-sync'), phoneSyncText: $('#phone-sync-text'), phoneSyncActs: $('#phone-sync-acts'), phoneSyncClose: $('#phone-sync-close'),
   dot: $('#dot'), site: $('#site'), barRobot: $('#bar-robot'), siteSwitch: $('#site-switch'), newChat: $('#new-chat'), settingsBtn: $('#settings-btn'),
   gate: $('#gate'), gateFoot: $('#gate-foot'), gateTitle: $('#gate-title'), gateWhy: $('#gate-why'), gateBtn: $('#gate-btn'), gateErr: $('#gate-err'), gateNote: $('#gate-note'),
   gateLinks: $('#gate-links'), gateBlock: $('#gate-block'), gateDisconnect: $('#gate-disconnect'),
@@ -45,8 +74,9 @@ const ui = {
   autoUpdate: $('#auto-update'), watchDownloads: $('#watch-downloads'), downloadsNote: $('#downloads-note'), downloadOffer: $('#download-offer'), pauseAll: $('#pause-all'), pausedAll: $('#paused-all'), updateNote: $('#update-note'), modsFeedNote: $('#mods-feed-note'), update: $('#update'),
   starter: $('#starter'), starterList: $('#starter-list'), starterErr: $('#starter-err'),
   siteStarter: $('#site-starter'), siteStarterLink: $('#site-starter-link'), siteStarterErr: $('#site-starter-err'),
-  notice: $('#notice'), paused: $('#paused'), tabLock: $('#tab-lock'), mods: $('#mods'), modsCount: $('#mods-count'), modList: $('#mod-list'), modsReviewNote: $('#mods-review-note'), modsLive: $('#mods-live'),
-  chat: $('#chat'), empty: $('#empty'), messages: $('#messages'), working: $('#working'),
+  notice: $('#notice'), twin: $('#twin'), paused: $('#paused'), tabLock: $('#tab-lock'), mods: $('#mods'), modsCount: $('#mods-count'), modList: $('#mod-list'), modsReviewNote: $('#mods-review-note'), modsLive: $('#mods-live'),
+  chat: $('#chat'), empty: $('#empty'), messages: $('#messages'), working: $('#working'), queue: $('#queue'),
+  seeTab: $('#see-tab'), seeTabTitle: $('#see-tab-title'), seeTabWhere: $('#see-tab-where'),
 
   noSandbox: $('#no-sandbox'),
   composer: $('#composer'), input: $('#input'), send: $('#send'), stop: $('#stop'),
@@ -80,6 +110,7 @@ const view = {
   modNatural: [],            // the ids of the mods listed, in the order they come before the user's (what an unsaved order is)
   myRuns: new Map(),         // runs this panel started: runId -> {prompt, tabId} for a message sent from the box, else null
   updated: null,             // chrome.storage.local `updated`: {from, to, notes, at} after an update's reload
+  updateLater: null,         // chrome.storage.local `updateLater`: the version whose card Not now put away
   updateBusy: null,          // 'checking' | 'installing' while the panel waits on the helper
   updateError: null,
 };
@@ -145,6 +176,16 @@ function openTab(props) {
   return chrome.tabs.create({ ...props, ...(FALLBACK ? { windowId: OPENED_FOR } : {}) });
 }
 
+// Settings' Connect a phone: its state, drawn into its own box whenever it changes.
+// (and the phone line under the bar: renderPhoneSync)
+// (a sync with a phone done, whoever started it: a toast in every open panel, unless the phone line under the
+// bar already says what that sync did, after Sync now)
+const phoneLink = createPhoneLink({
+  request,
+  changed: () => { renderPhoneLink($('#phone-link'), phoneLink, { addMore, openUrl: (url) => openTab({ url }) }); renderPhoneSync(); },
+  synced: (text) => { if (text && !(phoneLink.state.asked && ui.phoneSync && !ui.phoneSync.hidden)) showToast(text); },
+});
+
 function request(msg) {
   if (!port) connectPort();
   const reqId = ++reqSeq;
@@ -174,6 +215,9 @@ function onPortMessage(msg) {
     }
   } else if (msg?.type === 'statusChanged') {
     refreshStatusSoon();
+    checkPhoneHint().catch(() => {}); // (the phone view's panel opened there, or the phone view ended)
+  } else if (msg?.type === 'phoneLink') {
+    phoneLink.onMessage(msg.status); // (Settings' Connect a phone: how the link is now)
   } else if (msg?.type === 'agentAsk') {
     showAgentAsk(msg.id, msg.site);
   } else if (msg?.type === 'agentAskDone') {
@@ -197,6 +241,11 @@ async function refreshStatus() {
     // (the background's name for the browser, which it may have learned since this panel opened)
     if (view.status?.browser) setBrowser(view.status.browser);
     if (view.status.helper.connected && (!wasConnected || !view.agents)) loadAgents();
+    // (Settings open while the helper comes or goes: Connect a phone follows it; closed, the phone line and menu)
+    if (view.status.helper.connected !== wasConnected) {
+      if (!ui.settings.hidden) phoneLink.open(view.status.helper.connected);
+      else if (!SAFARI) phoneLink.peek(view.status.helper.connected);
+    }
     // Storage stopped working: switches can't be read from it, so they come with the status.
     if (view.status.storageBroken) {
       view.disabled = view.status.disabled || {};
@@ -246,8 +295,9 @@ async function init() {
   view.windowId = OPENED_FOR || (await chrome.windows.getCurrent()).id;
   if (FALLBACK) await setUpPanelWindow();
   sayWindow();
-  const stored = await chrome.storage.local.get(['agentEffort', 'settings', 'sitePicks', 'disabled', 'offSites', 'updated', 'modOrder', 'defaultOrder', 'defaultModelsReset']);
+  const stored = await chrome.storage.local.get(['agentEffort', 'settings', 'sitePicks', 'disabled', 'offSites', 'updated', 'updateLater', 'modOrder', 'defaultOrder', 'defaultModelsReset']);
   view.updated = stored.updated || null;
+  view.updateLater = typeof stored.updateLater === 'string' ? stored.updateLater : null;
   view.efforts = stored.agentEffort && typeof stored.agentEffort === 'object' ? stored.agentEffort : {};
   view.settings = normalizeSettings(stored.settings);
   // Once (0.2.3): the default's models, which models picked on sites used to be copied into (see
@@ -333,8 +383,17 @@ async function setTab(tab) {
     if (ui.input.value) drafts.set(view.tab.id, ui.input.value); else drafts.delete(view.tab.id);
     ui.input.value = drafts.get(tab.id) || '';
   }
+  const another = view.tab?.id !== tab.id;
   view.tab = { id: tab.id, url };
-  if (view.phone?.tabId !== tab.id) refreshPhone().then(() => renderPhone()).catch(() => {});
+  // Whether this tab is in the phone view, known before the site is drawn: the first paint is then the right
+  // view, not the desktop's turning into the phone's a moment later (Tim, 11-19), or the reverse (a tab back from
+  // the phone view whose last state here was the phone's). Briefly: the quick answer (refreshPhoneState).
+  if (another || view.phone?.tabId !== tab.id) {
+    await refreshPhoneState();
+    if (view.tab?.id !== tab.id) return; // (another tab meanwhile: its own setTab draws it)
+    logPhoneState().catch(() => {});
+  }
+  showPhoneUrl();
   const site = siteForUrl(url);
   if (site !== view.site) {
     leaveSite(view.site);
@@ -369,6 +428,7 @@ function leaveSite(prev) {
   if (agentAsk.dialog?.open) closeAgentAsk();
   closeLevelMenu(false);
   if (ui.modsMenu && !ui.modsMenu.hidden) { ui.modsMenu.hidden = true; ui.modsMore?.setAttribute('aria-expanded', 'false'); }
+  closePhoneMenu(false);
   if (ui.siteFilesBox) ui.siteFilesBox.open = false;
   if (document.activeElement?.tagName === 'SELECT') document.activeElement.blur(); // (an open dropdown)
 }
@@ -471,7 +531,7 @@ const cardKey = (m) => `${m.done || ''}|${m.undoneFix ? 1 : 0}|${m.fixRun || ''}
 function breakCard(li, m) {
   li.classList.add('break-card');
   li.dataset.cardKey = cardKey(m);
-  const state = m.undoneFix ? 'Fix undone.' : m.done === 'fixed' ? 'Fixed.' : m.done === 'fixing' ? 'Fixing…' : m.done === 'ignored' ? 'Ignored.' : '';
+  const state = m.undoneFix ? 'Fix undone.' : m.done === 'fixed' ? 'Fixed.' : m.done === 'fixing' ? 'Fixing…' : m.done === 'ignored' ? 'Ignored.' : m.done === 'notBroken' ? 'Not broken.' : ''; // (Not broken: approved by Tim 11-20, docs/MOD-HEALTH-STRINGS.md)
   if (state) li.append(' ', el('span', 'break-state', state));
   const acts = el('div', 'break-actions');
   const fail = (b, e) => { b.disabled = false; request({ type: 'chat.note', site: chatSite(), text: `Couldn't do that: ${e?.message ?? e}` }).catch(() => {}); };
@@ -491,14 +551,14 @@ function breakCard(li, m) {
   });
   const ignore = button('Ignore', 'text', async (e) => { const b = e.currentTarget; b.disabled = true; try { await request({ type: 'modError.dismiss', id: m.mod, fp: m.fp }); } catch (x) { fail(b, x); } });
   ignore.title = 'Don\'t flag this again for this version of the mod';
-  if (m.undoneFix || m.done === 'ignored' || m.done === 'fixing') return;
+  if (m.undoneFix || m.done === 'ignored' || m.done === 'fixing' || m.done === 'notBroken') return;
   if (m.done === 'fixed') acts.append(undo);
   else if (m.afterFix) acts.append(undo, fix, show, ignore);
   else acts.append(fix, show, ignore);
   li.append(acts);
 }
 
-// (the strings: docs/CLICKJACK-STRINGS.md, awaiting Tim)
+// (the strings: docs/CLICKJACK-STRINGS.md, approved 11-23)
 function clickjackCard(li, m) {
   li.classList.add('break-card');
   const acts = el('div', 'break-actions');
@@ -533,8 +593,9 @@ const both = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and $
 /** The card's words for an agent: settingsName is "Codex" or "Claude Code". */
 function sandboxCardText(m) {
   const who = m.settingsName || m.name || 'Your agent';
-  // Never another agent by name (the list keeps growing). No personal login for the open model (codex-oss).
-  const other = m.agent === 'codex-oss' ? 'Another agent works' : `A personal ${who} login, or another agent, works`;
+  // Never another agent by name (the list keeps growing). No personal login for the open model (codex-oss), nor
+  // when the settings are on this computer (`machine`: Codex's managed files, which apply to every login).
+  const other = m.agent === 'codex-oss' || m.machine === true ? 'Another agent works' : `A personal ${who} login, or another agent, works`;
   return {
     title: `Your organization’s ${who} settings replace TRIF’s sandbox.`,
     text: `${who} would run under your company’s settings instead of TRIF’s sandbox. Those settings may let it do more than TRIF allows, or less (some companies’ settings stop it writing mods or reaching TRIF, and then chats can’t work). ${other} with TRIF’s sandbox.`,
@@ -641,6 +702,12 @@ function messageNode(m) {
   // (Role 'login': the agent needs logging in, a plain line; the notice above has the Log in button.)
   if (m.role === 'assistant' || m.role === 'error') setMarkdown(li, m.text);
   else li.textContent = m.text;
+  if (m.role === 'user' && m.pushed) li.title = QUEUE_WORDS.pushed; // (Send now, while it worked)
+  if (m.role === 'user' && (m.inView === 'shot' || m.inView === 'outline')) {
+    const chip = el('span', 'in-view-chip', IN_VIEW_WORDS.chip);
+    chip.title = IN_VIEW_WORDS[m.inView];
+    li.append(chip);
+  }
   if (m.role === 'tool') li.title = m.text;
   // "x.js was deleted." from the panel's trash icon: Undo until it's used (the restore adds its own line).
   if (m.undo && !m.undone) {
@@ -704,6 +771,7 @@ function render() {
   renderSites();
   renderAgentLevel();
   renderAgentSites();
+  renderModsReadable();
   renderSiteTools();
   // (the Ask card: this tab's site's only; another site's waits for its own tab, leaveSite)
   const askSite = agentSiteOf(view.tab?.url || '');
@@ -766,11 +834,14 @@ function render() {
   renderFaces(problem, agentInfo);
   renderPausedAll();
   renderNotice({ helperOk, agentInfo, anyAgent });
+  renderTwin();
   renderUpdate();
   renderMods();
   renderStarter();
   renderSiteStarter();
   renderMessages();
+  renderQueue();
+  renderSeeTab();
   renderNoSandbox();
 
   ui.empty.hidden = !site || chat.messages.length > 0;
@@ -786,10 +857,70 @@ function render() {
   ui.newChat.disabled = !site || (chat.messages.length === 0 && !running);
   ui.input.disabled = !site;
   ui.input.placeholder = site ? `What should I fix on ${site}?` : 'Open a website to fix it';
-  ui.send.hidden = running;
+  dictationUI?.render(); // (the mic follows the box: dictation.js)
+  // While the agent works the box stays usable: Send (and Enter) queue the message (renderQueue), Stop beside it.
+  ui.composer.classList.toggle('busy', running);
+  if (running && !waitsForLogin) ui.send.title = QUEUE_WORDS.sendTitle;
+  ui.send.setAttribute('aria-label', ui.send.title);
   ui.stop.hidden = !running;
   ui.stop.disabled = !chat.run?.runId;
   ui.send.disabled = !canSend;
+}
+
+/**
+ * The messages waiting to go (chat.queue, background.js queueMessage), under the conversation: each one's
+ * text (a click puts it back in the box to edit), a quiet line saying when it goes, Send now and ×. Rebuilt
+ * only when what it shows changes, so a click isn't lost to a redraw.
+ */
+function renderQueue() {
+  const queue = view.site && Array.isArray(view.chat.queue) ? view.chat.queue.filter((x) => x && typeof x.id === 'string') : [];
+  const running = !!view.chat.run;
+  const key = JSON.stringify([view.site, running, queue.map((x) => [x.id, x.text, !!x.now])]);
+  if (ui.queue.dataset.key === key) return;
+  ui.queue.dataset.key = key;
+  ui.queue.hidden = !queue.length;
+  const nearBottom = ui.chat.scrollHeight - ui.chat.scrollTop - ui.chat.clientHeight < 60;
+  ui.queue.replaceChildren(...queue.map((item) => {
+    const li = el('li', 'queued');
+    li.dataset.id = item.id;
+    const text = el('button', 'q-text', item.text);
+    text.type = 'button';
+    text.title = QUEUE_WORDS.edit;
+    text.addEventListener('click', () => editQueued(item.id));
+    const note = el('span', 'q-note', item.now ? (running ? QUEUE_WORDS.stopping : QUEUE_WORDS.sending) : running ? QUEUE_WORDS.waits : QUEUE_WORDS.stopped);
+    const now = button(QUEUE_WORDS.sendNow, '', () => sendQueuedNow(item.id, now));
+    now.classList.add('q-now');
+    now.disabled = !!item.now;
+    const remove = el('button', 'q-remove', '×');
+    remove.type = 'button';
+    remove.title = QUEUE_WORDS.remove;
+    remove.setAttribute('aria-label', QUEUE_WORDS.remove);
+    remove.addEventListener('click', () => request({ type: 'chat.unqueue', site: chatSite(), id: item.id }).catch(() => {}));
+    const foot = el('div', 'q-foot');
+    foot.append(note, now, remove);
+    li.append(text, foot);
+    return li;
+  }));
+  if (queue.length && nearBottom) ui.chat.scrollTop = ui.chat.scrollHeight;
+}
+
+/** A waiting message back in the box to edit (before what's there), out of the queue. */
+async function editQueued(id) {
+  try {
+    const { text } = await request({ type: 'chat.unqueue', site: chatSite(), id });
+    const rest = ui.input.value.trim();
+    ui.input.value = rest ? `${text}\n${rest}` : text;
+    ui.input.focus();
+  } catch (e) { console.warn('[TRIF] edit failed', e); }
+}
+
+async function sendQueuedNow(id, btn) {
+  btn.disabled = true;
+  try { await request({ type: 'chat.sendNow', site: chatSite(), id }); }
+  catch (e) {
+    btn.disabled = false;
+    request({ type: 'chat.note', site: chatSite(), text: `Couldn't send it now: ${e?.message ?? e}` }).catch(() => {});
+  }
 }
 
 // Red (mods can't run): the helper isn't connected, or user scripts are off. Yellow, the rest: the agent
@@ -891,6 +1022,18 @@ function renderPausedAll() {
  * Another kind (TABLOCK-AUDIT TL-4): another tab of a site the agent ran code in, locked with it (the same
  * rules: no posting, no other sites) until that tab reloads, with a button to show that tab.
  */
+/**
+ * A screenshot of this tab waiting for the click on TRIF's robot (background.js waitForGrant): one line in the chat,
+ * where the robot is, and TRIF's shortcut. It goes as the click comes (the screenshot is taken) or the wait ends.
+ */
+function renderSeeTab() {
+  const w = view.tab && (view.status?.seeTab || []).find((x) => x.tabId === view.tab.id);
+  ui.seeTab.hidden = !w;
+  if (!w) return;
+  ui.seeTabTitle.textContent = SEE_TAB_TITLE;
+  ui.seeTabWhere.textContent = seeTabWhere(BROWSER, w.shortcut);
+}
+
 function renderTabLock() {
   const n = ui.tabLock;
   const lock = view.tab && (view.status?.lockedTabs || []).find((l) => l.tabId === view.tab.id);
@@ -921,7 +1064,7 @@ function renderTabLock() {
     const t = view.tab;
     if (!t) return;
     let away = true;
-    try { away = !hostInScope(new URL(t.url || '').hostname, lock.site); } catch { /* no URL: away */ }
+    try { away = !inSite(new URL(t.url || '').hostname, lock.site); } catch { /* no URL: away */ }
     (away && /^https?:/.test(lock.url) ? chrome.tabs.update(t.id, { url: lock.url }) : chrome.tabs.reload(t.id)).catch(() => {});
   });
   n.replaceChildren(line('Posting is paused: your agent ran code here.', 'Your agent ran code in this page, so TRIF has blocked anything here from posting, sending or saving as you, or opening other sites, until the page reloads. Reading, scrolling, clicks and mods work as usual.'), reload);
@@ -972,7 +1115,7 @@ function renderNotice({ helperOk, agentInfo, anyAgent }) {
   } else if (status && !helperOk) {
     bad = true;
     const p = el('p');
-    p.append('Run ', code(SETUP_COMMAND), ` in a terminal (needs Node 18+), then restart ${BROWSER}.`);
+    p.append('Run ', code(SETUP_COMMAND), ` in a terminal, then restart ${BROWSER}.`);
     parts.push(el('p', 'title', 'The TRIF helper isn’t connected'), p);
     if (status.helper.error) parts.push(el('p', 'note', `${BROWSER} says: ${status.helper.error}`));
     const actions = el('p', 'actions');
@@ -999,7 +1142,7 @@ function renderNotice({ helperOk, agentInfo, anyAgent }) {
       if (agentInfo.note) { const p = el('p'); setMarkdown(p, agentInfo.note); parts.push(p); }
     } else {
       parts.push(el('p', 'title', 'No coding agent found'));
-      parts.push(el('p', null, `Install Claude Code, then run ${SETUP_COMMAND} again from the same terminal.`));
+      parts.push(el('p', null, `Install Claude Code, then run ${RESETUP_COMMAND} from the same terminal.`));
     }
     if (anyAgent) parts.push(el('p', 'note', 'Pick another agent in Settings.'));
   } else if (helperOk && view.agentsError && !view.agents) {
@@ -1262,6 +1405,18 @@ function foldLine(n, scope) {
   return foldLi;
 }
 
+// A row under the fold: no tier heading above it, so its tier is its colour (the stripe, its switch) and, for a
+// screen reader and the pointer's hover, the tier's name with its own. Not dragged: the order is the tiers' above.
+function markFolded(li, g) {
+  li.classList.toggle('folded', !!g);
+  const name = li.querySelector('.mod-name');
+  let t = name.querySelector(':scope > .mod-tier');
+  if (!g) { t?.remove(); name.removeAttribute('title'); return; }
+  if (!t) { t = el('span', 'visually-hidden mod-tier'); name.querySelector(':scope > span:not(.light)').after(t); }
+  t.textContent = `, ${GROUP_TEXT[g][0]}`;
+  name.title = GROUP_TEXT[g][0];
+}
+
 function renderMods() {
   // A row being dragged stays where the pointer has it: the list catches up when it's dropped.
   if (modDrag) { modDrag.dirty = true; return; }
@@ -1283,12 +1438,13 @@ function renderMods() {
   const ordered = orderMods(listed, view.modOrder[key]);
   const mods = GROUPS.flatMap((g) => ordered.filter((m) => modGroup(m) === g));
   // The ones whose @match doesn't cover this page (grey light) fold into one line at the bottom, "N more for
-  // other <site> pages" (lib.js splitForPage); a click shows them in their groups again (Tim, 2026-11-11).
+  // other <site> pages" (lib.js splitForPage); a click shows them right under it, a plain list: no tiers'
+  // headings, each row's tier in its colour (Tim, 11-20).
   const { other } = splitForPage(mods, tab?.url || '');
   const otherIds = new Set(other.map((m) => m.id));
   if (view.foldFor !== key) { view.foldFor = key; view.foldOpen = false; }
-  const shown = view.foldOpen ? mods : mods.filter((m) => !otherIds.has(m.id));
-  view.foldedIds = view.foldOpen ? [] : other.map((m) => m.id);
+  const shown = mods.filter((m) => !otherIds.has(m.id));
+  view.foldedIds = other.map((m) => m.id);
   ui.mods.hidden = mods.length === 0 && !view.siteFileCount;
   updateApprovals(mods);
   // (the count first: a list that empties, the phone twin's with no mods yet, doesn't keep the last one's)
@@ -1316,10 +1472,11 @@ function renderMods() {
   const want = [];
   for (const g of GROUPS) {
     const inGroup = shown.filter((m) => modGroup(m) === g);
-    if (!inGroup.length && !groupOff(g) && !(mods.some((m) => modGroup(m) === g) && view.foldOpen)) continue;
+    if (!inGroup.length && !groupOff(g)) continue;
     want.push(groupHeading(g), ...inGroup.map((m) => rows.get(m.id).li));
   }
-  if (other.length) want.push(foldLine(other.length, scope));
+  if (other.length) want.push(foldLine(other.length, scope), ...(view.foldOpen ? other.map((m) => rows.get(m.id).li) : []));
+  for (const m of mods) markFolded(rows.get(m.id).li, otherIds.has(m.id) ? modGroup(m) : null);
   want.forEach((li, i) => { if (ui.modList.children[i] !== li) ui.modList.insertBefore(li, ui.modList.children[i] || null); });
   while (ui.modList.children.length > want.length) ui.modList.lastElementChild.remove();
   const byId = new Map(mods.map((m) => [m.id, m]));
@@ -1750,6 +1907,19 @@ function modItem(m) {
     badge.addEventListener('click', (e) => { e.stopPropagation(); openCodeView(m.id, { error: first }); });
     name.append(badge);
   }
+  // (the load power, running here, without the browser's access to a site it loads from: a tag that asks for it)
+  if (!m.held && Array.isArray(m.loadMissing) && m.loadMissing.length) {
+    const need = el('button', 'tag row-tag mod-load-access', 'needs access');
+    need.type = 'button';
+    need.dataset.rank = '3';
+    need.title = `This mod loads data from ${m.loadMissing.join(', ')}. Click to give TRIF that site (your browser asks).`;
+    need.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const asking = loadAccessAsk([{ loadSites: m.loadMissing }]);
+      if (asking) asking.then((ok) => { if (!ok) rowError(m.id, loadRefusedWords([{ loadSites: m.loadMissing }])); else refreshStatus(); });
+    });
+    name.append(need);
+  }
   if (m.fixUndo) {
     const undo = el('button', 'tag fix-undo', 'Undo fix');
     undo.type = 'button';
@@ -1845,6 +2015,11 @@ function siteBoxes(reach) {
   });
 }
 
+// A hold the phone sync brought (helper held.js: `phone`, the phone's name): where it came from, beside the
+// reason; and when that phone allowed this very version (held.js `allowedOn`, the approval hint: never an approval
+// here, Allow is the same Allow), it says so (drafts: docs/PHONE-LINK-STRINGS.md "Phone sync").
+const fromPhone = (info) => (info && typeof info.allowedOn === 'string' && info.allowedOn ? `You allowed this on ${info.allowedOn}.`
+  : info && typeof info.phone === 'string' && info.phone ? `From ${info.phone}.` : '');
 function factsBox(m, info, kind) {
   const box = el('div', `mod-facts ${kind}`);
   box.append(el('p', 'facts-head', kind === 'held' && info.asks ? 'Waiting for your OK. This boxed mod asks for these powers, and TRIF holds it to them:'
@@ -1864,7 +2039,7 @@ function factsBox(m, info, kind) {
   // by 'edit': the user's own, in the code card)
   const who = info.by === 'sandbox' ? 'Allow runs this version as a free mod, in this browser only.'
     : info.by === 'edit' ? 'You edited it.'
-    : fromAgent ? `An agent ${kind === 'pending' ? 'changed' : 'wrote'} it in your chat on ${info.site || view.site}.` : 'It\'s new or changed since TRIF last let it run.';
+    : fromAgent ? `An agent ${kind === 'pending' ? 'changed' : 'wrote'} it in your chat on ${info.site || view.site}.` : fromPhone(info) || 'It\'s new or changed since TRIF last let it run.';
   box.append(el('p', 'facts-note', `${kind === 'review' ? 'It keeps running until you switch it off.'
     : kind === 'pending' ? `${who} The version before keeps running until you decide.` : who}${where}${info.asks ? ' Allow is for these powers: a new version that asks for nothing more runs without asking again.' : ''}`));
   if (info.claim) {
@@ -1879,7 +2054,7 @@ function factsBox(m, info, kind) {
     showCode.disabled = true;
     try {
       const r = await request({ type: 'mod.code', id: m.id });
-      shown.textContent = r.code + (r.truncated ? '\n…' : '');
+      shown.replaceChildren(...codeNodes(r.code + (r.truncated ? '\n…' : '')));
       shown.hidden = false;
       showCode.textContent = 'Hide code';
     } catch (e) { rowError(m.id, String(e?.message ?? e)); } finally { showCode.disabled = false; }
@@ -1892,16 +2067,20 @@ function factsBox(m, info, kind) {
     showDiff.disabled = true;
     try {
       const r = await request({ type: 'mod.diff', id: m.id });
-      diffView.replaceChildren(...r.lines.map((l) => el('span', l.t === '+' ? 'add' : l.t === '-' ? 'del' : l.t === '…' ? 'gap' : 'ctx', `${l.t === '…' ? '…' : l.t} ${l.s}\n`)));
+      diffView.replaceChildren(...r.lines.map(diffLine));
       diffView.hidden = false;
       showDiff.textContent = 'Hide what changed';
     } catch (e) { rowError(m.id, String(e?.message ?? e)); } finally { showDiff.disabled = false; }
   });
   const decide = (type, label, title) => {
     const b = button(label, type === 'mod.approve' ? 'primary' : '', async () => {
+      const loading = type === 'mod.approve' ? loadAccessAsk([m]) : null; // (in the click: loadAccessAsk)
       b.disabled = true;
       clearRowError(m.id);
-      try { await request({ type, id: m.id, hash: info.hash, tab: view.tab?.id }); } catch (e) { b.disabled = false; rowError(m.id, String(e?.message ?? e)); }
+      try {
+        if (loading && !(await loading)) throw new Error(loadRefusedWords([m]));
+        await request({ type, id: m.id, hash: info.hash, tab: view.tab?.id });
+      } catch (e) { b.disabled = false; rowError(m.id, String(e?.message ?? e)); }
     });
     b.title = title;
     return b;
@@ -2136,7 +2315,7 @@ function closeAgentAsk() {
 // Not now (and × and Esc). Several waiting: "1 of N", one after another. It opens when a hold first appears,
 // or when the panel opens with something waiting; after Not now, only a new hold opens it again: the rows say
 // "on hold" and the badge at the top ("N waiting") reopens it.
-const approval = { queue: [], at: 0, seen: new Set(), done: new Set(), dialog: null, parts: null, shownKey: null };
+const approval = { queue: [], at: 0, seen: new Set(), done: new Set(), dialog: null, parts: null, shownKey: null, allowAt: 0, allowTimer: null };
 // (a group: several mods one side-panel run made or changed, waiting together: one card, groupHolds)
 const holdKey = (m) => (m.group ? m.group.map(holdKey).join('|') : `${m.id}@${(m.held || m.pending)?.hash || ''}`);
 const holdOf = (m) => (m.group ? holdOf(m.group[0]) : m.held || m.pending);
@@ -2169,7 +2348,7 @@ const FACT_ICONS = {
   'read-drafts': '✎', keys: '⌨', 'site-data': '⇣', 'page-data': '◫', sound: '♪', controls: '◐', mods: '⇆', media: '▶',
   'search-box': '⌕', 'go-to': '↪', click: '◉', 'write-drafts': '⇄',
   'site-storage': '▤', 'local-fonts': 'Aa', 'image-variants': '▣', preload: '⇡', embeds: '▷', 'rewrite-requests': '⇌', 'block-events': '⊘', 'page-events': '↯', 'edit-uploads': '⧉', migrate: '⇢',
-  sends: '↗', loads: '↗', site: '↗', acts: '◉', navigates: '↪', hidden: '?', match: '◎', risk2: '⚠', tier: '⚠',
+  load: '⇣', sends: '↗', loads: '↗', site: '↗', acts: '◉', navigates: '↪', hidden: '?', match: '◎', risk2: '⚠', tier: '⚠',
 };
 const iconOf = (key) => {
   const k = String(key || '');
@@ -2233,7 +2412,7 @@ function approvalDialog() {
   });
   document.body.append(d);
   approval.dialog = d;
-  approval.parts = { count, name, chip, where, lead, facts, together, group, siteBox, note, claim, err, codeBox, allow, show, reject, later };
+  approval.parts = { x, count, name, chip, where, lead, facts, together, group, siteBox, note, claim, err, codeBox, allow, show, reject, later };
   return approval.parts;
 }
 
@@ -2278,11 +2457,23 @@ function closeApproval() {
 
 // Not now: the next one waiting, or close (the rows and the badge keep it findable)
 function notNow() {
-  if (approval.at + 1 < approval.queue.length) { approval.at++; renderApproval(); return; }
+  if (approval.at + 1 < approval.queue.length) { approval.at++; renderApproval({ asked: true }); return; }
   closeApproval();
 }
 
-function renderApproval() {
+// Allow, a moment after the open card came to show something else (approvalguard.js): off until then, the
+// focus on × (Not now), so a click or an Enter already on its way can't allow what the person hasn't seen.
+function allowAfter(P, later) {
+  clearTimeout(approval.allowTimer);
+  approval.allowAt = later ? Date.now() + ALLOW_WAIT_MS : 0;
+  if (!later) return;
+  P.allow.disabled = true;
+  P.x.focus();
+  approval.allowTimer = setTimeout(() => { P.allow.disabled = false; }, ALLOW_WAIT_MS);
+}
+
+// asked: the person asked for the next one (Not now)
+function renderApproval({ asked = false } = {}) {
   const P = approvalDialog();
   const m = approval.queue[approval.at];
   if (!m) { closeApproval(); return; }
@@ -2295,6 +2486,7 @@ function renderApproval() {
   // combination with another mod was approved on that one's card)
   const needsNow = JSON.stringify(m.group ? m.group.map((x) => holdOf(x).needs || []) : info.needs || []);
   if (approval.shownKey === key && approval.shownNeeds === needsNow) return;
+  const later = changedUnderHand({ open: !!approval.dialog.open, asked, shown: approval.shownKey ? { key: approval.shownKey, needs: approval.shownNeeds } : null, next: { key, needs: needsNow } });
   approval.shownKey = key;
   approval.shownNeeds = needsNow;
   approval.dialog.dataset.mod = m.id;
@@ -2307,7 +2499,7 @@ function renderApproval() {
   const tiers = (m.group || [m]).map(groupOf);
   approval.dialog.dataset.group = ['page', 'sandboxed', 'rules'].find((g) => tiers.includes(g));
   P.together.classList.remove('ap-free');
-  if (m.group) { renderGroup(P, m); return; }
+  if (m.group) { renderGroup(P, m); allowAfter(P, later); return; }
   P.name.textContent = m.name || m.id;
   const k = m.rules ? ['style', 'Style mod'] : m.sandboxed ? ['boxed', 'Boxed mod'] : ['free', 'Free mod'];
   P.chip.className = `ap-chip ${k[0]}`;
@@ -2357,8 +2549,9 @@ function renderApproval() {
   P.siteBox.replaceChildren(...siteBoxes(info.reach));
   P.siteBox.hidden = !P.siteBox.childNodes.length;
   const fromAgent = kind !== 'sandbox' && info.by !== 'outside' && info.by !== 'switch' && info.by !== 'edit';
-  const who = info.by === 'switch' ? 'You switched it on, and it adds to what this site\'s boxed mods can do together.' : info.by === 'edit' ? 'You edited it.' : m.imported && !fromAgent ? 'You imported it from a file.' : fromAgent ? `An agent ${kind === 'pending' ? 'changed' : 'wrote'} it in your chat on ${info.site || view.site}.` : 'It\'s new or changed since TRIF last let it run.';
-  P.note.textContent = kind === 'sandbox' ? 'Allow runs this version as a free mod, in this browser only.'
+  const who = info.by === 'switch' ? 'You switched it on, and it adds to what this site\'s boxed mods can do together.' : info.by === 'edit' ? 'You edited it.' : m.imported && !fromAgent ? 'You imported it from a file.' : fromAgent ? `An agent ${kind === 'pending' ? 'changed' : 'wrote'} it in your chat on ${info.site || view.site}.` : fromPhone(info) || 'It\'s new or changed since TRIF last let it run.';
+  P.note.textContent = kind === 'sandbox' && info.cant ? 'It runs once a version of TRIF here can do that.'
+    : kind === 'sandbox' ? 'Allow runs this version as a free mod, in this browser only.'
     : kind === 'pending' ? `${who} The version before keeps running until you decide.`
       : info.asks ? `${who} Updates that ask for the same powers won't ask again.`
         : who; // (a free mod's: its warning above says what it can do)
@@ -2372,7 +2565,10 @@ function renderApproval() {
   P.show.textContent = kind === 'pending' ? 'Show what changed' : 'Show code';
   P.show.hidden = false;
   P.reject.hidden = kind !== 'pending';
+  // (a boxed mod this browser can't give its powers to (the load power in Safari: lib.js sandboxFallback): no Allow)
+  P.allow.hidden = kind === 'sandbox' && !!info.cant;
   for (const b of [P.allow, P.show, P.reject]) b.disabled = false;
+  allowAfter(P, later);
 }
 
 // One card for the mods one side-panel run made or changed: each mod's lines under its name, with Show code (the
@@ -2439,10 +2635,10 @@ async function toggleApprovalCode() {
   try {
     if (pending) {
       const r = await request({ type: 'mod.diff', id: m.id });
-      P.codeBox.replaceChildren(...r.lines.map((l) => el('span', l.t === '+' ? 'add' : l.t === '-' ? 'del' : l.t === '…' ? 'gap' : 'ctx', `${l.t === '…' ? '…' : l.t} ${l.s}\n`)));
+      P.codeBox.replaceChildren(...r.lines.map(diffLine));
     } else {
       const r = await request({ type: 'mod.code', id: m.id });
-      P.codeBox.textContent = r.code + (r.truncated ? '\n…' : '');
+      P.codeBox.replaceChildren(...codeNodes(r.code + (r.truncated ? '\n…' : '')));
     }
     P.codeBox.hidden = false;
     P.show.textContent = pending ? 'Hide what changed' : 'Hide code';
@@ -2453,10 +2649,17 @@ async function decideApproval(type) {
   const P = approval.parts;
   const m = approval.queue[approval.at];
   if (!m) return;
+  // (the card came to show this a moment ago: not allowed yet, whatever state the button is in)
+  if (type === 'mod.approve' && Date.now() < approval.allowAt) return;
+  clearTimeout(approval.allowTimer); // (the buttons are this decision's now)
   const info = holdOf(m);
+  // (the load power: the browser's access to the sites it loads from, asked for now, in the click (the browser
+  // asks only within one); its usual per-site prompt, nothing asked when it's there already)
+  const loading = type === 'mod.approve' ? loadAccessAsk(m.group || [m]) : null;
   P.allow.disabled = P.reject.disabled = true;
   P.err.hidden = true;
   try {
+    if (loading && !(await loading)) throw new Error(loadRefusedWords(m.group || [m]));
     // (a request's mods: Allow is for all of them, one after another)
     if (m.group) { for (const x of m.group) { await request({ type, id: x.id, hash: holdOf(x).hash, tab: view.tab?.id }); approval.done.add(holdKey(x)); } }
     else await request({ type, id: m.id, hash: info.hash, tab: view.tab?.id });
@@ -2473,6 +2676,19 @@ async function decideApproval(type) {
   }
   renderWaitingBadge();
 }
+
+// The load power's sites (background.js loadSites): the browser's access to them, asked for from a click (Allow on
+// the hold, or the row's "needs access" tag). Null when there's nothing to ask (or the browser asks per site itself:
+// Safari), else a promise of whether the browser gave it.
+function loadAccessAsk(mods) {
+  const sites = [...new Set(mods.flatMap((x) => (Array.isArray(x.loadSites) ? x.loadSites : [])))];
+  if (!sites.length || !SITE_ACCESS) return null;
+  return chrome.permissions.request({ origins: [...new Set(sites.flatMap(siteOrigins))] }).catch(() => false);
+}
+const loadRefusedWords = (mods) => {
+  const sites = [...new Set(mods.flatMap((x) => (Array.isArray(x.loadSites) ? x.loadSites : [])))];
+  return `Your browser didn't give TRIF ${sites.join(', ')}, which this mod loads from. Click Allow again to be asked again.`;
+};
 
 function renderWaitingBadge() {
   if (!ui.waitingBadge) return;
@@ -2818,7 +3034,8 @@ function renderCode(box, text) {
     const parts = t.split('\n');
     parts.forEach((part, i) => {
       if (i > 0) { line = codeLine('l', '', source[lines.length]); lines.push(line); }
-      if (part) line.firstChild.append(cls ? el('span', `t${cls}`, part) : document.createTextNode(part));
+      if (!part) return;
+      if (cls) { const sp = el('span', `t${cls}`); sp.append(...codeNodes(part)); line.firstChild.append(sp); } else line.firstChild.append(...codeNodes(part));
     });
   }
   box.replaceChildren(...lines);
@@ -2832,8 +3049,35 @@ function codeLine(cls, text, source = text, extra = 0) {
   const line = el('span', cls);
   const lead = /^[ \t]*/.exec(source || '')[0];
   line.style.setProperty('--ind', `${[...lead].reduce((n, c) => n + (c === '\t' ? 2 : 1), 0) + extra}ch`);
-  line.append(el('span', 'lc', text));
+  const lc = el('span', 'lc');
+  lc.append(...codeNodes(text));
+  line.append(lc);
   return line;
+}
+
+/**
+ * A mod's text as the panel draws it, in Show code and the diffs: itself, but for the characters that show
+ * nothing or change the order text is shown in (direction overrides, zero-width characters, U+2028, controls:
+ * invisibles.js). Each of those is a small badge with its usual short name, its code point on hover; the
+ * character itself never goes into the page, so it can't hide or reorder the code around it: the code as read
+ * must be the code that runs. The badge's letters are CSS's, so copying the code
+ * doesn't copy them.
+ */
+function codeNodes(text) {
+  return splitInvisible(text).map((p) => {
+    if (!p.mark) return document.createTextNode(p.text);
+    const b = el('span', 'inv');
+    b.dataset.l = p.label;
+    b.title = p.mark;
+    b.setAttribute('aria-label', p.mark);
+    return b;
+  });
+}
+// (a diff's line, as the row's and the approval card's show it)
+function diffLine(l) {
+  const sp = el('span', l.t === '+' ? 'add' : l.t === '-' ? 'del' : l.t === '…' ? 'gap' : 'ctx');
+  sp.append(...codeNodes(`${l.t === '…' ? '…' : l.t} ${l.s}\n`));
+  return sp;
 }
 
 // Long lines wrap in the code card (on by default; the ⋯ menu's Wrap lines, remembered in this browser)
@@ -2855,9 +3099,58 @@ const DETAILS_TIER = {
   'boxed-mods': ['Boxed mod:', ' can do what you\'ve allowed.'],
   'free-mods': ['Free mod:', ' can do anything code can do.'],
 };
+// The mod's name in its Details, with Rename (Tim, 11-18; helper/lib/rename.js): the @name line, the file following
+// it. Words: drafts (docs/PHONE-LINK-STRINGS.md "Renaming a mod").
+function nameRow(P, m) {
+  const row = el('div', 'cv-d-name');
+  const show = () => {
+    const label = el('span', 'cv-d-name-label', 'Name');
+    const value = el('b', 'cv-d-name-value', m.name || m.id.split('/').pop());
+    const b = button('Rename', 'link-btn cv-rename', () => edit());
+    const connected = !!view.status?.helper?.connected;
+    b.disabled = !connected;
+    if (!connected) b.title = 'TRIF\'s helper isn\'t connected, so it can\'t rename the file';
+    row.replaceChildren(label, value, b);
+  };
+  const edit = () => {
+    const input = el('input', 'cv-d-name-input');
+    input.type = 'text';
+    input.value = m.name || '';
+    input.maxLength = 80;
+    input.setAttribute('aria-label', 'Name');
+    const note = el('p', 'ap-err cv-d-name-err');
+    note.hidden = true;
+    note.setAttribute('role', 'alert');
+    const save = button('Save', 'go cv-rename-save', () => go());
+    const cancel = button('Cancel', 'cv-rename-cancel', () => show());
+    const go = async () => {
+      const name = input.value.trim();
+      if (!name) { note.textContent = 'Give it a name.'; note.hidden = false; input.focus(); return; }
+      if (name === (m.name || '')) { show(); return; }
+      save.disabled = true;
+      note.hidden = true;
+      try {
+        const r = await request({ type: 'mod.rename', id: m.id, name });
+        await refreshStatus();
+        const now = (view.status?.mods || []).find((x) => x.id === r.id);
+        if (now && codeView.dialog?.open) openCodeView(r.id, { tab: 'details' });
+        else { m.name = name; show(); }
+      } catch (e) { note.textContent = String(e?.message ?? e); note.hidden = false; save.disabled = false; }
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); show(); } });
+    const line = el('div', 'cv-d-name-edit');
+    line.append(input, save, cancel);
+    row.replaceChildren(el('span', 'cv-d-name-label', 'Name'), line, note);
+    input.focus();
+    input.select();
+  };
+  show();
+  return row;
+}
+
 function renderDetails(P, m) {
   const site = m.id.split('/')[0];
-  const out = [];
+  const out = [nameRow(P, m)];
   // The tier, in its colour (Tim, 11-13), with its explanation behind the "i"; a free mod's explanation is its
   // warning instead, in a coral box (the tier card's words, after its line), so no "i" to repeat it.
   const tierId = m.rules ? 'style-mods' : m.sandboxed ? 'boxed-mods' : 'free-mods';
@@ -2929,6 +3222,7 @@ function renderDetails(P, m) {
 const HISTORY_SOURCE = {
   chat: 'before your agent changed it in a chat', fix: 'before a fix', restore: 'before you restored an older version',
   import: 'before an import replaced it', undo: 'before an undo', edit: 'before you edited it',
+  phone: 'before a sync from your phone', // (draft: docs/PHONE-LINK-STRINGS.md "Phone sync")
 };
 // The tabs: the code, or History (the versions kept; one clicked is shown in place, with Diff and Restore)
 function setCodeTab(which) {
@@ -3245,34 +3539,123 @@ async function refreshPhone() {
     view.chat = normalizeChat((await chrome.storage.local.get(key))[key]);
     render();
   }
+  logPhoneState().catch(() => {});
 }
+/**
+ * Whether the tab shown is in the phone view (`view.phone`): the background's quick answer, which doesn't look
+ * into the page (that can take a second while the page loads, and the panel drew the desktop view meanwhile, then
+ * flipped: Tim, 11-19). 2 s at most: then as it was for this tab, or not in it.
+ */
 async function refreshPhoneState() {
   const tabId = view.tab?.id;
   if (!Number.isInteger(tabId) || SAFARI) { view.phone = null; return; }
   try {
-    const r = await request({ type: 'phone.state', tabId });
-    if (view.tab?.id === tabId) view.phone = { tabId, ...r };
-    // (a line in the panel's console when what's in place changes: Tim's check that the phone view is one)
-    if (r?.phone) {
-      const line = `[TRIF] phone view, tab ${tabId}: rules ${r.rules === 2 ? 'on' : `MISSING (${r.rules} of 2)`}, page script ${r.script ? 'registered' : 'MISSING'}, ` +
-        (r.page?.error ? `page not readable (${r.page.error})` : r.page ? `this page ${r.page.marked ? 'has the marker (it sees an iPhone)' : 'has NO marker (it sees a desktop)'}${r.page.worker ? ', a service worker controls it' : ''}` : 'no page');
-      if (line !== lastPhoneLine) { (r.rules === 2 && r.script && r.page?.marked ? console.info : console.warn)(line); lastPhoneLine = line; }
-    }
+    const r = await Promise.race([request({ type: 'phone.state', tabId, quick: true }), new Promise((res) => setTimeout(() => res(null), 2000))]);
+    if (view.tab?.id !== tabId) return;
+    if (r) view.phone = { tabId, ...r };
+    else if (view.phone?.tabId !== tabId) view.phone = { tabId, phone: false };
   } catch { view.phone = null; }
 }
+// A line in the panel's console when what's in place changes: Tim's check that the phone view is one (the
+// rules, the page script, the page's marker: the full phone.state).
+async function logPhoneState() {
+  const tabId = view.tab?.id;
+  if (!inPhone() || !Number.isInteger(tabId)) return;
+  const r = await request({ type: 'phone.state', tabId });
+  if (!r?.phone) return;
+  const line = `[TRIF] phone view, tab ${tabId}: rules ${r.rules === 2 ? 'on' : `MISSING (${r.rules} of 2)`}, page script ${r.script ? 'registered' : 'MISSING'}, ` +
+    (r.page?.error ? `page not readable (${r.page.error})` : r.page ? `this page ${r.page.marked ? 'has the marker (it sees an iPhone)' : 'has NO marker (it sees a desktop)'}${r.page.worker ? ', a service worker controls it' : ''}` : 'no page');
+  if (line !== lastPhoneLine) { (r.rules === 2 && r.script && r.page?.marked ? console.info : console.warn)(line); lastPhoneLine = line; }
+}
 
+// The phone menu (the bar's phone button): Switch to phone view (Back to desktop in the phone view) and Sync with
+// phone. Its words are drafts for Tim (docs/PHONE-LINK-STRINGS.md "The phone menu").
+const PHONE_MENU = { label: 'Phone view and sync with phone', view: 'Switch to phone view', back: 'Back to desktop', sync: 'Sync with phone' };
 function renderPhone() {
   const site = view.site;
   const here = !!view.phone && view.phone.tabId === view.tab?.id;
   const on = here && !!view.phone.phone;
   // (where the site is on: the phone view needs TRIF's access to it, and it's for making mods there)
   ui.phoneBtn.hidden = SAFARI || !site || !view.status || (!on && currentState() !== 'on');
-  ui.phoneBtn.setAttribute('aria-pressed', String(on));
-  ui.phoneBtn.title = on ? 'Back to desktop' : 'Edit for mobile';
-  ui.phoneBtn.setAttribute('aria-label', ui.phoneBtn.title);
+  ui.phoneBtn.parentElement.hidden = ui.phoneBtn.hidden;
+  if (ui.phoneBtn.hidden) closePhoneMenu(false);
+  ui.phoneBtn.dataset.on = String(on); // (drawn as pressed in the phone view)
+  ui.phoneBtn.title = PHONE_MENU.label;
+  ui.phoneBtn.setAttribute('aria-label', PHONE_MENU.label);
+  ui.phoneMenuView.textContent = on ? PHONE_MENU.back : PHONE_MENU.view;
+  ui.phoneMenuSync.textContent = PHONE_MENU.sync;
   ui.phoneNote.hidden = !on;
   document.body.classList.toggle('phone-view', on);
   if (on) ui.phoneNoteText.textContent = `Phone view: ${site} sees an ${view.phone.device || 'iPhone'}. Only its phone mods run here, and the mods you make here are for TRIF on your phone.`;
+  // (the navigation bar: the popup route's alone; the window route's window has the browser's own address bar)
+  ui.phoneNav.hidden = !on || view.phone.route === 'window';
+  // (the page wider than the phone's, as far as the window goes: said, with its width)
+  const w = on ? view.phone.width : null;
+  ui.phoneWidth.hidden = !(Number.isFinite(w) && w > PHONE_WIDTH + 2);
+  if (!ui.phoneWidth.hidden) ui.phoneWidth.textContent = PHONE_VIEW_TEXT.wider.replace('{w}', String(w)).replace('{p}', String(PHONE_WIDTH));
+  showPhoneUrl();
+  renderPhoneSync();
+  renderPhoneHint();
+}
+
+// The phone view's words beyond the menu's (drafts for Tim: docs/PHONE-LINK-STRINGS.md "The phone view's window").
+const PHONE_VIEW_TEXT = {
+  hint: 'The phone view is in a window of its own. Click TRIF’s button there to open TRIF beside the phone.',
+  wider: 'This page is {w} px wide, wider than an iPhone’s {p}. Make this panel wider (drag its edge) and the page narrows to fit.',
+  navFailed: 'Couldn’t go there: {error}',
+};
+const PHONE_WIDTH = 402; // phone.js PHONE.viewport.width
+// (the phone view this panel opened without TRIF's panel beside it: {tabId}, until it's there: renderPhoneHint)
+let phoneHint = null;
+
+/**
+ * Switch to phone view, and back. The window route (phone.js): the background moves the tab into an ordinary
+ * window and answers at once; this panel then opens TRIF's side panel in it itself, while the menu's click still
+ * counts as a gesture (about five seconds in Chrome: nothing slow comes before it), and the background fits the
+ * window to the page with the panel there (phone.settle). Firefox's sidebar can't be opened in another window
+ * from here: the window opens at phone width and this panel says to click TRIF's button in it (renderPhoneHint).
+ */
+async function openPhone(tabId) {
+  const r = await request({ type: 'phone.open', tabId, screen: { left: screen.availLeft, top: screen.availTop, width: screen.availWidth, height: screen.availHeight } });
+  if (r?.route !== 'window' || r.already) return;
+  // (`same`: the tab was alone in this window, which became the phone's: this panel is in it, and stays)
+  let panel = !!r.same;
+  if (!panel && !FIREFOX && typeof chrome.sidePanel?.open === 'function') {
+    try { await chrome.sidePanel.open({ windowId: r.window }); panel = true; } catch (e) { console.warn(`[TRIF] phone view: the side panel didn't open in its window: ${e?.message ?? e}`); }
+  }
+  const s = await request({ type: 'phone.settle', tabId, panel });
+  if (!s?.panel) { phoneHint = { tabId }; renderPhoneHint(); }
+}
+/** The hint, while the phone view it's about is open without TRIF's panel beside it. */
+function renderPhoneHint() {
+  if (!ui.phoneHint) return;
+  ui.phoneHint.hidden = !phoneHint;
+  if (phoneHint) ui.phoneHintText.textContent = PHONE_VIEW_TEXT.hint;
+}
+async function checkPhoneHint() {
+  if (!phoneHint) return;
+  const r = await request({ type: 'phone.state', tabId: phoneHint.tabId, quick: true }).catch(() => null);
+  if (!r?.phone || r.panel) { phoneHint = null; renderPhoneHint(); }
+}
+ui.phoneHintClose?.addEventListener('click', () => { phoneHint = null; renderPhoneHint(); });
+
+/** A short-lived line over the panel's bottom edge (a sync done, a phone address that went nowhere); a click closes it. */
+let toastTimers = [];
+function hideToast() {
+  for (const t of toastTimers) clearTimeout(t);
+  toastTimers = [];
+  if (!ui.toast) return;
+  ui.toast.hidden = true;
+  ui.toast.classList.remove('fading');
+}
+ui.toast?.addEventListener('click', hideToast);
+function showToast(text, ms = 6000) {
+  if (!ui.toast || !text) return;
+  for (const t of toastTimers) clearTimeout(t);
+  ui.toast.textContent = text;
+  ui.toast.classList.remove('fading');
+  ui.toast.hidden = false;
+  toastTimers = [setTimeout(() => ui.toast.classList.add('fading'), ms), setTimeout(() => { ui.toast.hidden = true; ui.toast.classList.remove('fading'); }, ms + 300)];
 }
 
 async function togglePhone() {
@@ -3282,14 +3665,133 @@ async function togglePhone() {
   ui.phoneBtn.disabled = true;
   try {
     if (on) await request({ type: 'phone.close', tabId });
-    else await request({ type: 'phone.open', tabId, screen: { left: screen.availLeft, top: screen.availTop, width: screen.availWidth, height: screen.availHeight } });
+    else await openPhone(tabId);
     await refreshPhone();
   } catch (e) {
     request({ type: 'chat.note', site: chatSite(), text: `${on ? 'Couldn’t go back to desktop' : 'Couldn’t open the phone view'}: ${e?.message ?? e}` }).catch(() => {});
   } finally { ui.phoneBtn.disabled = false; renderPhone(); }
 }
-ui.phoneBtn?.addEventListener('click', togglePhone);
 ui.phoneBack?.addEventListener('click', togglePhone);
+
+// ---- the phone menu: a button that opens a menu (arrow keys, Home, End, Escape, Tab; a click outside closes it)
+const phoneItems = () => [ui.phoneMenuView, ui.phoneMenuSync].filter((b) => !b.hidden && !b.disabled);
+function openPhoneMenu(focus = 0) {
+  ui.phoneMenu.hidden = false;
+  ui.phoneBtn.setAttribute('aria-expanded', 'true');
+  const items = phoneItems();
+  items.at(focus)?.focus();
+}
+function closePhoneMenu(refocus = true) {
+  if (ui.phoneMenu.hidden) return;
+  ui.phoneMenu.hidden = true;
+  ui.phoneBtn.setAttribute('aria-expanded', 'false');
+  if (refocus) ui.phoneBtn.focus();
+}
+ui.phoneBtn?.addEventListener('click', () => { if (ui.phoneMenu.hidden) openPhoneMenu(); else closePhoneMenu(); });
+ui.phoneBtn?.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openPhoneMenu(e.key === 'ArrowDown' ? 0 : -1); }
+});
+ui.phoneMenu?.addEventListener('keydown', (e) => {
+  const items = phoneItems();
+  const at = items.indexOf(document.activeElement);
+  const go = (i) => { e.preventDefault(); items.at(((i % items.length) + items.length) % items.length)?.focus(); };
+  if (e.key === 'ArrowDown') go(at + 1);
+  else if (e.key === 'ArrowUp') go(at - 1);
+  else if (e.key === 'Home') go(0);
+  else if (e.key === 'End') go(items.length - 1);
+  else if (e.key === 'Escape') { e.preventDefault(); closePhoneMenu(); }
+  else if (e.key === 'Tab') closePhoneMenu(false);
+});
+document.addEventListener('click', (e) => { if (!e.target.closest?.('.phone-menu-wrap')) closePhoneMenu(false); });
+ui.phoneMenuView?.addEventListener('click', () => { closePhoneMenu(); togglePhone(); });
+ui.phoneMenuSync?.addEventListener('click', () => { closePhoneMenu(); syncWithPhone(); });
+
+// ---- Sync with phone and the phone line (phonelink.js phoneSyncView): Connect a phone, or Sync now and its result.
+// Through this browser's helper, which relays to the browser's whose helper has the phone link (helper relay.js).
+let phoneLineShown = false; // (outside the phone view: after Sync with phone, until closed)
+async function syncWithPhone() {
+  const connected = !!view.status?.helper?.connected;
+  if (!phoneLink.state.status) await phoneLink.peek(connected);
+  const st = phoneLink.state.status;
+  // (no helper with the link, or another browser has it and can't be reached: Settings say so)
+  if (!st || st.here === false) { openPhoneSettings(); return; }
+  if (!(st.phones || []).length) { await connectPhone(); return; }
+  phoneLineShown = true;
+  await phoneLink.syncNow();
+}
+/** Settings, at Connect a phone. */
+function openPhoneSettings() {
+  openSettings();
+  requestAnimationFrame(() => $('#phone-link')?.scrollIntoView({ block: 'nearest' }));
+}
+/** Connect a phone from anywhere: Settings open at it, and its code on screen (the link turned on if it was off). */
+async function connectPhone() {
+  openPhoneSettings();
+  await phoneLink.open(!!view.status?.helper?.connected);
+  await phoneLink.connect();
+  // (the code itself in view, with Cancel under it)
+  requestAnimationFrame(() => ($('#phone-link .pl-pair') || $('#phone-link'))?.scrollIntoView({ block: 'nearest' }));
+}
+function renderPhoneSync() {
+  if (!ui.phoneSync) return;
+  const v = SAFARI ? null : phoneLink.syncView();
+  const show = !!v && (inPhone() || (phoneLineShown && !!v.text));
+  ui.phoneSync.hidden = !show;
+  if (!show) return;
+  ui.phoneSyncText.textContent = v.text || '';
+  ui.phoneSyncText.hidden = !v.text;
+  ui.phoneSync.classList.toggle('error', !!v.error);
+  const acts = { connect: [PHONE_TEXT.connectLink, () => connectPhone()], syncNow: [PHONE_TEXT.syncNow, () => phoneLink.syncNow()], settings: [PHONE_TEXT.phoneSettings, () => openPhoneSettings()] };
+  ui.phoneSyncActs.replaceChildren(...v.actions.map((a) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `link-btn phone-sync-${a}`;
+    b.textContent = acts[a][0];
+    b.disabled = !!v.busy;
+    b.addEventListener('click', acts[a][1]);
+    return b;
+  }));
+  ui.phoneSyncClose.hidden = inPhone();
+}
+// (its "last synced 5 min ago" kept true while it shows)
+setInterval(() => { if (ui.phoneSync && !ui.phoneSync.hidden) renderPhoneSync(); }, 30000);
+ui.phoneSyncClose?.addEventListener('click', () => { phoneLineShown = false; phoneLink.forgetAsked(); renderPhoneSync(); });
+
+// ---- the popup route's navigation (its window is a popup: no address bar of its own; background.js phone.nav)
+/** The address field shows the phone tab's address, unless it's being typed in. */
+function showPhoneUrl() {
+  if (!ui.phoneNavUrl || document.activeElement === ui.phoneNavUrl) return;
+  ui.phoneNavUrl.value = inPhone() ? (view.tab?.url || '') : '';
+}
+async function phoneNav(go, url) {
+  const tabId = view.tab?.id;
+  if (!inPhone() || !Number.isInteger(tabId)) return;
+  ui.phoneNav.classList.remove('failed');
+  try {
+    await request({ type: 'phone.nav', tabId, go, ...(url !== undefined ? { url } : {}) });
+  } catch (e) {
+    const why = String(e?.message ?? e);
+    console.warn(`[TRIF] phone view: ${go}${url !== undefined ? ` ${JSON.stringify(url)}` : ''} failed: ${why}`);
+    // (back with no page before it, say: the page stays, nothing to say; an address that went nowhere: said)
+    if (go === 'url') { ui.phoneNav.classList.add('failed'); showToast(PHONE_VIEW_TEXT.navFailed.replace('{error}', why)); }
+  }
+}
+ui.phoneNavBack?.addEventListener('click', () => phoneNav('back'));
+ui.phoneNavForward?.addEventListener('click', () => phoneNav('forward'));
+ui.phoneNavReload?.addEventListener('click', () => phoneNav('reload'));
+// (Enter in the field goes there itself, not through the form's implicit submission alone; the form's submit
+// is for anything else that submits it)
+function goTyped() {
+  const text = ui.phoneNavUrl.value.trim();
+  if (!text) return;
+  ui.phoneNavUrl.blur();
+  phoneNav('url', text);
+}
+ui.phoneNav?.addEventListener('submit', (e) => { e.preventDefault(); goTyped(); });
+ui.phoneNavUrl?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); goTyped(); } });
+ui.phoneNavUrl?.addEventListener('focus', () => ui.phoneNavUrl.select());
+ui.phoneNavUrl?.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); ui.phoneNavUrl.blur(); showPhoneUrl(); } });
+ui.phoneNavUrl?.addEventListener('blur', () => setTimeout(showPhoneUrl, 0));
 
 // ---- Import, export, a site's files, and dropping files on the panel (helper lib/share.js) -------------
 function renderSiteTools() {
@@ -3303,6 +3805,7 @@ function renderSiteTools() {
   const mine = siteOwnMods();
   ui.exportSite.hidden = !mine.length;
   ui.exportSite.textContent = `Export all mods for ${siteScope()}`;
+  renderModsReadableItem();
   if (view.filesFor !== chatSite()) { view.filesFor = chatSite(); loadSiteFiles(); }
 }
 
@@ -3339,6 +3842,54 @@ async function loadSiteFiles() {
     item.append(el('span', null, f.name), x);
     return [item];
   }), ...(files.length > 12 ? [el('span', 'files-more', `and ${files.length - 12} more`)] : []), show);
+}
+
+// ---- "Chats on other sites can read this site's mods" (agentsites.js modsReadable; helper/lib/visibility.js) ----
+// In the ⋯ menu over the site's mods, ticked or not; and in Settings, the sensitive sites with mods and every
+// site chosen for. A chat that's working when it changes keeps what it started with: the panel says so.
+const readableNow = (site) => modsReadable(site, { choices: view.status?.modsReadable || {}, sensitive: sensNow().isSensitive(site) });
+function renderModsReadableItem() {
+  const site = modsSiteOf(siteScope());
+  ui.modsReadable.hidden = !site;
+  if (!site) return;
+  ui.modsReadable.setAttribute('aria-checked', String(readableNow(site).readable));
+}
+async function setModsReadable(site, readable) {
+  let r;
+  try { r = await request({ type: 'modsReadable.set', site, readable }); } catch (e) { request({ type: 'chat.note', site: chatSite(), text: `Couldn't change it: ${e?.message ?? e}` }).catch(() => {}); return; }
+  // (said only while a chat is working: it keeps the copy of the mods it started with)
+  if (r?.running) request({ type: 'chat.note', site: chatSite(), text: readable === false ? `A chat that's working now can still read ${site}'s mods until it's done. The next one can't.` : `A chat that's working now still can't read ${site}'s mods. The next one can.` }).catch(() => {});
+  refreshStatus();
+}
+ui.modsReadable?.addEventListener('click', () => {
+  ui.modsMenu.hidden = true;
+  ui.modsMore.setAttribute('aria-expanded', 'false');
+  const site = modsSiteOf(siteScope());
+  if (site) setModsReadable(site, !readableNow(site).readable);
+});
+function renderModsReadable() {
+  if (!ui.modsReadableList) return;
+  const sens = sensNow();
+  const choices = view.status?.modsReadable || {};
+  // (the sites with mods, by their site: a phone twin's are its site's)
+  const withMods = new Set((view.status?.mods || []).map((m) => String(m.id).split('/')[0].replace(/^phone~/, '')).filter((f) => f && f !== 'all-sites').map((f) => sens.scopeOf(f.replace(/^www\./, ''))));
+  const sites = [...new Set([...[...withMods].filter((x) => sens.isSensitive(x)), ...Object.keys(choices)])].filter((x) => modsSiteOf(x)).sort();
+  const rows = sites.map((site) => [site, readableNow(site).readable]);
+  const key = JSON.stringify(rows);
+  if (ui.modsReadableList.dataset.key === key) return;
+  ui.modsReadableList.dataset.key = key;
+  ui.modsReadableList.replaceChildren(...rows.map(([site, on]) => {
+    const li = el('li');
+    li.dataset.site = site;
+    const label = el('label', 'check');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = on;
+    box.addEventListener('change', () => setModsReadable(site, box.checked));
+    label.append(box, ` ${site}`);
+    li.append(label);
+    return li;
+  }));
 }
 
 // (the ⋯ on the Mods header: inside its summary, so its clicks don't open or close the box)
@@ -3605,7 +4156,7 @@ function gripButton(labelId) {
   return b;
 }
 
-const rowIds = () => [...ui.modList.children].filter((li) => li.dataset.mod).map((li) => li.dataset.mod);
+const rowIds = () => [...ui.modList.children].filter((li) => li.dataset.mod && !li.classList.contains('folded')).map((li) => li.dataset.mod);
 const rowName = (li) => li.querySelector('.mod-name > span:not(.light)')?.textContent || li.dataset.mod;
 
 /** Keep the list's current order as this site's (the rows are already where they belong). */
@@ -3626,7 +4177,7 @@ function saveModOrder(li) {
  */
 function placeRow(li, to) {
   const at = () => rowIds().indexOf(li.dataset.mod);
-  const same = (x) => x && x.dataset.mod && x.dataset.group === li.dataset.group;
+  const same = (x) => x && x.dataset.mod && !x.classList.contains('folded') && x.dataset.group === li.dataset.group;
   while (at() < to && same(li.nextElementSibling)) li.before(li.nextElementSibling);
   while (at() > to && same(li.previousElementSibling)) li.after(li.previousElementSibling);
 }
@@ -3635,7 +4186,7 @@ function placeRow(li, to) {
 ui.modList.addEventListener('keydown', (e) => {
   if (modDrag) return;
   const li = e.target.closest?.('#mod-list > li');
-  if (!li || !li.dataset.mod || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (!li || !li.dataset.mod || li.classList.contains('folded') || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const onGrip = !!e.target.closest('.mod-grip');
   const ids = rowIds();
   const from = ids.indexOf(li.dataset.mod);
@@ -3660,7 +4211,7 @@ ui.modList.addEventListener('keydown', (e) => {
 ui.modList.addEventListener('pointerdown', (e) => {
   if (modDrag || e.button !== 0 || !e.isPrimary) return;
   const li = e.target.closest('#mod-list > li');
-  if (!li || !li.dataset.mod || rowIds().length < 2) return;
+  if (!li || !li.dataset.mod || li.classList.contains('folded') || rowIds().length < 2) return;
   const onGrip = !!e.target.closest('.mod-grip');
   // Buttons (the switch, delete, Allow…), the update offer and error text keep their clicks and text
   // selection; on a touch screen only the grip drags (elsewhere a finger scrolls the list).
@@ -3713,14 +4264,14 @@ function followPointer(d) {
   const r = list.getBoundingClientRect();
   const h = li.offsetHeight;
   // (the row stays inside its own group: it stops at the group's first and last rows, never past them)
-  const group = [...list.children].filter((x) => x.dataset.mod && x.dataset.group === li.dataset.group);
+  const group = [...list.children].filter((x) => x.dataset.mod && !x.classList.contains('folded') && x.dataset.group === li.dataset.group);
   const minTop = Math.min(...group.map((x) => x.offsetTop));
   const maxTop = Math.max(...group.map((x) => x.offsetTop + x.offsetHeight)) - h;
   const top = Math.max(minTop, Math.min(maxTop, d.y - r.top - list.clientTop + list.scrollTop - d.grabDy));
   // (positions among the mod rows: the group headings aren't rows, and a row stays in its group: placeRow)
   // The leading edge decides: a row above is passed once the dragged row's top crosses its middle, a row below
   // once its bottom does, so the end rows make way at both ends of the group (equal heights tie otherwise).
-  const others = [...list.children].filter((x) => x !== li && x.dataset.mod);
+  const others = [...list.children].filter((x) => x !== li && x.dataset.mod && !x.classList.contains('folded'));
   const passed = (x) => (x.offsetTop < li.offsetTop ? top >= x.offsetTop + x.offsetHeight / 2 : top + h > x.offsetTop + x.offsetHeight / 2);
   let to = others.findIndex((x) => !passed(x));
   if (to === -1) to = others.length;
@@ -4065,16 +4616,26 @@ async function panelCommand(text) {
 }
 
 async function send() {
+  dictationUI?.dictation.endForSend(); // (sending stops the mic; the words being heard go in first)
   const text = ui.input.value.trim();
-  if (!text || !view.site || view.chat.run || !ui.composer.dataset.canSend) return;
+  if (!text || !view.site || !ui.composer.dataset.canSend) return;
   if (text.startsWith('/')) {
     ui.input.value = '';
     try { if (await panelCommand(text)) return; } catch (e) { console.warn('[TRIF] command failed', e); }
   }
   ui.input.value = '';
+  // While the agent works (or messages wait already): it waits too, and goes when the agent is done.
+  if (view.chat.run || view.chat.queue?.length) {
+    try { await queueMessage(text, { withView: true }); } catch (e) {
+      if (!ui.input.value) ui.input.value = text;
+      request({ type: 'chat.note', site: chatSite(), text: `Couldn't keep that message: ${e?.message ?? e}` }).catch(() => {});
+    }
+    return;
+  }
   const tabId = view.tab.id;
   try {
-    const runId = await startRun(text);
+    // (with what's in view as it's sent: background.js inViewFor)
+    const runId = await startRun(text, { withView: true });
     view.myRuns.set(runId, { prompt: text, tabId }); // (to put it back if the agent needs logging in)
   } catch (e) {
     // The background records start failures in the chat; anything earlier goes back in the box.
@@ -4082,6 +4643,16 @@ async function send() {
     if (!inChat && !ui.input.value) ui.input.value = text;
     console.warn('[TRIF] agent.start failed', e);
   }
+}
+
+/** `text` waits for the run going (or, with none, goes now with the others waiting): background.js queueMessage. */
+async function queueMessage(text, extra = {}) {
+  const { id: agent } = currentAgent();
+  await keepSettings();
+  return request({
+    type: 'chat.queue', site: chatSite(), text, tabId: view.tab.id, url: view.tab.url, ...extra,
+    agent: agent || undefined, model: chosenModel(agent) || undefined, effort: chosenEffort(agent) || undefined,
+  });
 }
 
 /** Starts an agent run in this chat with `text` as the user's message; `extra` goes along (e.g. merge). */
@@ -4121,12 +4692,29 @@ function openSetup() {
   });
 }
 
+// The message box's microphone (dictation.js): Chrome, Edge and Safari, not Firefox (no speech recognition there).
+// Chrome's and Edge's side panel can't ask for the microphone: the first time, mic.html asks in a tab beside the
+// page (a panel in a window, Safari's or the fallback, asks the browser's own way).
+var dictationUI = null; // (var: render() may run before this line)
+try {
+  dictationUI = mountDictation({
+    composer: ui.composer, input: ui.input, browser: () => BROWSER, canPrompt: !!OPENED_FOR || SAFARI,
+    storage: chrome.storage?.local,
+    openNear: async (url) => {
+      const at = view.tab?.id !== undefined ? await chrome.tabs.get(view.tab.id).catch(() => null) : null;
+      const props = { url, active: true, ...(at ? { windowId: at.windowId, index: at.index + 1 } : FALLBACK ? { windowId: OPENED_FOR } : {}) };
+      // (closing it goes back to the page: its opener)
+      if (at) return chrome.tabs.create({ ...props, openerTabId: at.id }).catch(() => chrome.tabs.create(props));
+      return chrome.tabs.create(props);
+    },
+  });
+} catch (e) { console.warn('[TRIF] dictation', e); }
 ui.composer.addEventListener('submit', (e) => { e.preventDefault(); send(); });
 ui.input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     if (e.isComposing || e.keyCode === 229) return; // IME confirming a candidate
-    if (!view.chat.run) ui.composer.requestSubmit();
+    ui.composer.requestSubmit(); // (while the agent works, the message waits: send)
   }
 });
 ui.stop.addEventListener('click', stop);
@@ -4150,6 +4738,8 @@ function toggleSettings(open = ui.settings.hidden) {
   ui.settings.hidden = !open;
   ui.settingsBtn.setAttribute('aria-expanded', String(open));
   if (open && view.status?.helper?.connected) { loadAgents().then(() => loadModels(currentAgent().id)); loadInstructions(); }
+  // Connect a phone (phonelink.js): asked for when Settings open; closing them closes a pairing window
+  if (open) phoneLink.open(!!view.status?.helper?.connected); else phoneLink.close();
 }
 const openSettings = () => { if (ui.settings.hidden) toggleSettings(true); };
 ui.using.addEventListener('click', () => { openSettings(); try { ui.model.focus(); } catch { /* disabled */ } });
@@ -4230,6 +4820,38 @@ ui.modelCustom.addEventListener('change', () => { clearTimeout(modelTimer); save
 $('#setup-link').addEventListener('click', (e) => { e.preventDefault(); openSetup(); });
 mountOpenModel({ request, onChange: async () => { await forgetModelPicks('codex-oss'); loadModels('codex-oss', true); }, changed: () => render() });
 
+// ---- TRIF installed twice -----------------------------------------------------------------------
+// The unpacked TRIF and the Web Store's in one profile (background.js, twins.js): the unpacked one runs
+// mods only where the store's doesn't yet. Both panels say to remove the unpacked one.
+
+function renderTwin() {
+  const n = ui.twin;
+  const t = view.status?.twin || null;
+  const key = JSON.stringify(t);
+  if (n.dataset.key === key) return;
+  n.dataset.key = key;
+  n.hidden = !t;
+  if (!t) { n.replaceChildren(); return; }
+  const actions = el('p', 'actions');
+  let text;
+  if (t.me === 'unpacked') {
+    text = 'You also have TRIF from the Chrome Web Store. It runs your mods on the sites you’ve turned on there, and this copy (loaded unpacked) runs them on the rest. Turn your sites on there, then remove this copy.';
+    actions.append(button('Remove this copy', 'primary', removeThisCopy));
+  } else {
+    text = t.otherRunning
+      ? 'TRIF is also loaded unpacked in Chrome. It runs your mods on the sites you haven’t turned on here yet. Once they’re on here, remove it.'
+      : 'TRIF is also loaded unpacked in Chrome. It doesn’t run any mods now: remove it.';
+    actions.append(button('Show it', 'primary', () => openTab({ url: `chrome://extensions/?id=${t.other}` })));
+  }
+  n.replaceChildren(el('p', 'title', 'TRIF is installed twice'), el('p', null, text), actions);
+}
+
+function removeThisCopy() {
+  // (Chrome asks first; without chrome.management, its extensions page)
+  if (typeof chrome.management?.uninstallSelf === 'function') chrome.management.uninstallSelf({ showConfirmDialog: true }).catch(() => {});
+  else openTab({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
+}
+
 // ---- updates ------------------------------------------------------------------------------------
 // The helper checks for a newer TRIF (helper/lib/update.js) and its summary rides on the status. The
 // panel offers it (Update installs it, then the extension reloads onto it), says so after the reload, and
@@ -4243,7 +4865,9 @@ function renderUpdate() {
   const u = view.status?.helper?.connected ? view.status.update : null;
   const done = view.updated && Date.now() - view.updated.at < UPDATED_SHOWN_MS && view.updated.to === (u?.current || view.status?.version) ? view.updated : null;
   const installing = view.updateBusy === 'installing' || u?.installing;
-  const key = JSON.stringify([u?.available, u?.latest, u?.canInstall, installing, view.updateError, done?.to]);
+  // (Not now: that version's card stays away; a newer one brings it back, and Settings still says it's there: Tim 11-20)
+  const later = !!u?.available && !installing && !view.updateError && view.updateLater === u.latest;
+  const key = JSON.stringify([u?.available, u?.latest, u?.canInstall, installing, view.updateError, done?.to, later]);
   renderUpdateSettings(u);
   if (n.dataset.key === key) return;
   n.dataset.key = key;
@@ -4252,17 +4876,26 @@ function renderUpdate() {
   if (installing) {
     parts.push(el('p', 'title', `Updating TRIF to ${u?.latest || 'the new version'}…`));
     parts.push(el('p', 'note', 'It reloads by itself when it’s done.'));
-  } else if (u?.available) {
+  } else if (u?.available && !later) {
     parts.push(el('p', 'title', `TRIF ${u.latest} is available`));
     if (view.updateError) { parts.push(el('p', 'note error', view.updateError)); n.classList.add('bad'); }
     const actions = el('p', 'actions');
     if (u.canInstall) actions.append(button('Update', 'primary', installUpdate));
     if (u.notes) actions.append(notesToggle(n, u.notes));
+    const latest = u.latest;
+    actions.append(button('Not now', null, () => {
+      view.updateLater = latest;
+      chrome.storage.local.set({ updateLater: latest }).catch(() => {});
+      renderUpdate();
+    }));
     if (actions.childNodes.length) parts.push(actions);
     if (!u.canInstall && u.why) parts.push(el('p', 'note', u.why));
   } else if (done) {
     n.classList.add('ok');
-    parts.push(el('p', 'title', `TRIF updated to ${done.to}`));
+    // (from the Web Store, the extension updates on the store's schedule: only the helper did here)
+    const store = u?.extensionUpdates === 'store';
+    parts.push(el('p', 'title', store ? `TRIF’s helper updated to ${done.to}` : `TRIF updated to ${done.to}`));
+    if (store && view.status?.version !== done.to) parts.push(el('p', 'note', 'The extension itself updates from the Chrome Web Store.'));
     const actions = el('p', 'actions');
     if (done.notes) actions.append(notesToggle(n, done.notes));
     actions.append(button('OK', null, () => request({ type: 'update.dismiss' }).catch(() => {})));
@@ -4279,25 +4912,37 @@ function notesToggle(container, notes) {
     const md = el('div', 'md');
     setMarkdown(md, unwrapMarkdown(notes));
     container.append(md);
-    e.target.textContent = 'Hide';
+    e.target.textContent = 'Hide what’s new';
   });
+}
+
+// Settings' update line. `u.noFeedSince` (helper/lib/update.js summary): checks have failed for eight weeks
+// since a feed last verified, at that time. Then the line says since when, before why the last check failed:
+// a feed that stops coming (taken away, or an old one served again) mustn't read as "up to date" for ever.
+// (The date as the panel's other one is, History's in Show code, without the time of day.)
+function updateStatusText(u, connected, busy) {
+  if (!connected || !u) return connected ? '' : 'Update settings appear once the helper is connected.';
+  if (busy === 'checking') return `TRIF ${u.current}. Checking for updates…`;
+  if (!u.canInstall) return `TRIF ${u.current}. ${u.why || ''}`;
+  if (u.available) return `TRIF ${u.current} (${u.latest} is available).`;
+  if (u.error) {
+    const since = Number.isFinite(u.noFeedSince) ? `No update feed seen since ${new Date(u.noFeedSince).toLocaleDateString(undefined, { dateStyle: 'medium' })}, so TRIF can’t tell if there’s an update. ` : '';
+    return `TRIF ${u.current}. ${since}Couldn’t check for updates: ${u.error}`;
+  }
+  return `TRIF ${u.current}${u.latest ? ', up to date' : ''}.`;
 }
 
 function renderUpdateSettings(u) {
   const connected = !!view.status?.helper?.connected;
   ui.autoUpdate.checked = !!u?.auto;
   ui.autoUpdate.disabled = !connected || !u || !u.canInstall || !!view.updateBusy;
-  let text = '';
-  if (!connected || !u) text = connected ? '' : 'Update settings appear once the helper is connected.';
-  else if (view.updateBusy === 'checking') text = `TRIF ${u.current}. Checking for updates…`;
-  else if (!u.canInstall) text = `TRIF ${u.current}. ${u.why || ''}`;
-  else if (u.available) text = `TRIF ${u.current} (${u.latest} is available).`;
-  else if (u.error) text = `TRIF ${u.current}. Couldn’t check for updates: ${u.error}`;
-  else text = `TRIF ${u.current}${u.latest ? ', up to date' : ''}.`;
+  const text = updateStatusText(u, connected, view.updateBusy);
+  // (Update installs the helper; the Web Store's extension updates on the store's schedule)
+  const line = connected && u?.extensionUpdates === 'store' ? `${text} The extension updates from the Chrome Web Store.` : text;
   renderModsFeedNote(connected ? u : null);
-  if (ui.updateNote.dataset.text === text) return;
-  ui.updateNote.dataset.text = text;
-  ui.updateNote.replaceChildren(text);
+  if (ui.updateNote.dataset.text === line) return;
+  ui.updateNote.dataset.text = line;
+  ui.updateNote.replaceChildren(line);
   if (connected && u && u.source && !view.updateBusy) {
     const check = el('a', null, 'Check now');
     check.href = '#';

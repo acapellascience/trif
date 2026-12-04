@@ -20,6 +20,7 @@
 // Everything below runs in the page (serialized with Function.prototype.toString), so it's self-contained.
 
 import { PAGE_WIDE } from './pagewide.js';
+import { siteDataMismatch } from './sitedata.js';
 
 export const SANDBOX_WORLD = 'trif-sandbox';
 export const SANDBOX_RUNTIME_ID = 'trif-sandbox-runtime';
@@ -55,7 +56,8 @@ export const scriptName = (id) => String(id).replace(/[^\w.\-/]/g, (c) => `%${c.
 /** The world's runtime: lockdown once, then __trifSandbox.run(id, source) per mod. */
 export function sandboxRuntimeCode() {
   // (the page-wide rules handed in as data: extension/pagewide.js, which the helper reads too)
-  return `(${sandboxRuntime.toString()})('sandbox', null, null, null, ${JSON.stringify(PAGE_WIDE)});\n//# sourceURL=trif-sandbox://runtime.js`;
+  // (and site-data's rule, extension/sitedata.js, as its source: the runtime is code text, with nothing outside it)
+  return `(${sandboxRuntime.toString()})('sandbox', null, null, null, ${JSON.stringify(PAGE_WIDE)}, (${siteDataMismatch.toString()}));\n//# sourceURL=trif-sandbox://runtime.js`;
 }
 
 /**
@@ -83,14 +85,14 @@ export function sandboxModCode(id, source, powers = []) {
 export function sandboxPageCode(id, source, powers = []) {
   // (the mod's first line is the script's first line, so `trif errors` gives its own line numbers)
   const P = grantOf(powers);
-  return `(() => { const __trifMod = async function (${SANDBOX_GLOBALS.filter((n) => n !== 'Math' && n !== 'Date').join(', ')}) { "use strict"; ${source}\n};\n(${sandboxRuntime.toString()})('page', ${J(id)}, __trifMod, ${P}, ${JSON.stringify(PAGE_WIDE)}); })();\n//# sourceURL=trif://${scriptName(id)}.js`;
+  return `(() => { const __trifMod = async function (${SANDBOX_GLOBALS.filter((n) => n !== 'Math' && n !== 'Date').join(', ')}) { "use strict"; ${source}\n};\n(${sandboxRuntime.toString()})('page', ${J(id)}, __trifMod, ${P}, ${JSON.stringify(PAGE_WIDE)}, (${siteDataMismatch.toString()})); })();\n//# sourceURL=trif://${scriptName(id)}.js`;
 }
 
 /**
  * The runtime. mode 'sandbox': in TRIF's world, with SES loaded; installs globalThis.__trifSandbox. mode
  * 'page': in the page's world (no SES, nothing confined), runs `fn` with the API as its arguments.
  */
-export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
+export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide, siteDataCheck) {
   const G = globalThis;
   const SANDBOX = mode === 'sandbox';
   // (a mod's id as its script's name: scriptName above, again here, as this function runs in the page by itself)
@@ -241,8 +243,16 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   const push = (arr, item, max) => { arr.push(item); if (arr.length > max) arr.splice(0, arr.length - max); };
   // (what each mod looks for, from trif.observe and trif.hide: background.js checks whether any of it is on
   // the page, to flag a mod that may be broken; extension/modhealth.js)
+  // (and how: watchedHow[mod] is 'hide' while it only ever called trif.hide, which modhealth.js gives longer)
   if (!store.watched || typeof store.watched !== 'object') store.watched = {};
-  const watch = (modId, sel) => { try { const l = store.watched[modId] || (store.watched[modId] = []); if (l.length < 40 && !l.includes(sel)) l.push(sel); } catch { /* never throw into a mod */ } };
+  if (!store.watchedHow || typeof store.watchedHow !== 'object') store.watchedHow = {};
+  const watch = (modId, sel, how = 'look') => {
+    try {
+      const l = store.watched[modId] || (store.watched[modId] = []);
+      if (l.length < 40 && !l.includes(sel)) l.push(sel);
+      store.watchedHow[modId] = how === 'hide' && store.watchedHow[modId] !== 'look' ? 'hide' : 'look';
+    } catch { /* never throw into a mod */ }
+  };
   const textOf = (a) => { if (typeof a === 'string') return a; try { const s = JSON.stringify(a); return s === undefined ? String(a) : s.slice(0, 10000); } catch { try { return String(a); } catch { return '[unprintable]'; } } };
   const report = (modId, err) => {
     try {
@@ -332,7 +342,12 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   // site: a GET there can do things too). A link: this site's own pages without a query (a query to the site
   // could go on to another one through a redirect), or #somewhere; it goes nowhere until the user clicks it.
   const shownImage = (abs) => { for (const im of D.images) if (im.src === abs || im.currentSrc === abs) return true; return false; };
-  const shownLink = (abs) => { for (const a of D.links) if (!created.has(a) && a.href === abs) return true; return false; };
+  // (a page link whose href a boxed mod set carries the mod's choice of address, not the page's: `#…` takes any
+  // text, `#https://other.example/x?d=…` too. So it isn't "a link the page has", here or in a draft's addresses
+  // (linkHas), for as long as it has what the mod wrote; once the page writes its href again, it's the page's)
+  const relinked = new WeakMap(); // the page's link -> its href attribute as a boxed mod set it
+  const pageLink = (a) => !created.has(a) && !(relinked.has(a) && relinked.get(a) === a.getAttribute('href'));
+  const shownLink = (abs) => { for (const a of D.links) if (pageLink(a) && a.href === abs) return true; return false; };
   const urlOk = (v, attr) => {
     const s = String(v).trim();
     if (attr === 'src') {
@@ -381,7 +396,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   // token, its text the address whatever is in it (a /* there starts no comment). {error}, or {flat, urls}:
   // the text outside strings and comments, and each url()'s address as written.
   const cssScan = (css) => {
-    let flat = '';
+    let flat = '', tight = ''; // (tight: the same with comments as nothing at all, which is how CSS reads them between tokens)
     const urls = [];
     const WS = ' \t\n\r\f';
     const stringEnd = (i) => { // (i: the opening quote; the index after the closing one, or -1)
@@ -396,7 +411,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     };
     for (let i = 0; i < css.length;) {
       const c = css[i];
-      if (c === '"' || c === "'") { const e = stringEnd(i); if (e === -1) return { error: 'a quoted string that isn\'t closed on its line' }; flat += ' '; i = e; continue; }
+      if (c === '"' || c === "'") { const e = stringEnd(i); if (e === -1) return { error: 'a quoted string that isn\'t closed on its line' }; flat += ' '; tight += ' '; i = e; continue; }
       if (c === '\\') return { error: 'a backslash escape outside a string' };
       if (c === '/' && css[i + 1] === '*') { const e = css.indexOf('*/', i + 2); if (e === -1) return { error: 'an unclosed comment' }; flat += ' '; i = e + 2; continue; }
       if ((c === 'u' || c === 'U') && /^url\($/i.test(css.slice(i, i + 4))) {
@@ -418,14 +433,14 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
           j = e;
         }
         urls.push(arg);
-        flat += 'url()';
+        flat += 'url()'; tight += 'url()';
         i = j + 1;
         continue;
       }
-      flat += c;
+      flat += c; tight += c;
       i++;
     }
-    return { flat, urls };
+    return { flat, tight, urls };
   };
   const cssOk = (css) => {
     const r = cssScan(String(css));
@@ -441,14 +456,31 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     return true;
   };
   // A selector, for a rule TRIF writes: one that parses and can't close the rule it's put in.
+  // A promise the browser made (an animation's `finished`, play(), an audio context's resume), as one of this
+  // world's own before a mod gets it. `p.then(…)` returns a promise made by p's own constructor: in Firefox,
+  // where the page's objects are wrappers around the page's, that can be a promise of the page's realm, whose
+  // `.constructor.constructor` is the page's Function. A mod is only ever handed this world's frozen Promise.
+  const ownPromise = (p, ok, bad) => new Promise((res, rej) => {
+    p.then((x) => { try { res(ok(x)); } catch (e) { rej(e); } }, (e) => { try { res(bad(e)); } catch (e2) { rej(e2); } });
+  });
   // A selector a mod gives, anywhere: no escapes (so the checks below can't be spelled around: audit AU-9),
   // and nothing that reads what's typed in a field: the value attribute (React keeps it in step with what's
   // typed, passwords too) and :autofill (audit AU-2).
   const READS_FIELDS = /\[\s*(?:[\w*-]*\|)?value\b|:(?:-webkit-)?autofill\b/i;
+  // (asked of the text as written and both ways cssScan gives it: a comment as a space, and as nothing, which is
+  // what it is to CSS between two tokens: `[/**/value` is `[value`, `:/**/autofill` is `:autofill`. And attr(value):
+  // the attribute's text in a property's value, which a mod reads back with style().)
+  const ATTR_VALUE = /attr\(\s*(?:[\w*-]*\|)?value\b/i;
+  const readsFields = (text) => {
+    if (READS_FIELDS.test(text) || ATTR_VALUE.test(text)) return true;
+    const r = cssScan(String(text));
+    if (r.error) return true; // (text TRIF can't read the browser's way isn't given to the browser)
+    return READS_FIELDS.test(r.flat) || READS_FIELDS.test(r.tight) || ATTR_VALUE.test(r.flat) || ATTR_VALUE.test(r.tight);
+  };
   const selCheck = (sel, what = 'a selector') => {
     str(sel, what, 2000);
     if (sel.includes('\\')) fail(`"${sel.slice(0, 80)}": selectors can't have \\ escapes`);
-    if (READS_FIELDS.test(sel)) fail(`"${sel.slice(0, 80)}": selectors can't name the value attribute or :autofill (they'd read what's typed in a field)`);
+    if (readsFields(sel)) fail(`"${sel.slice(0, 80)}": selectors can't name the value attribute or :autofill (they'd read what's typed in a field)`);
     return sel;
   };
   const selectorOk = (sel) => {
@@ -517,8 +549,13 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   const formsOk = (parent, kids) => {
     const dest = parent && parent.nodeType === 1 ? parent.closest('form') : null;
     const destSelect = parent && parent.nodeType === 1 ? parent.closest('select') : null;
+    // (and a mod's own option never goes into the page's select or datalist: it would be one of the choices the
+    // page's form sends, or offers; nor anything into the page's own option, whose text is what it shows and sends)
+    const destList = parent && parent.nodeType === 1 ? parent.closest('select, datalist') : null;
+    const destOption = parent && parent.nodeType === 1 ? parent.closest('option') : null;
     for (const k of kids) {
       if (typeof k === 'string' || k.nodeType !== 1) continue;
+      if (destOption && !created.has(destOption)) fail('nothing goes inside the page\'s own <option> (its text is what the form shows and sends)');
       for (const f of fieldsIn(k)) {
         if (created.has(f)) { if (dest) fail(`a ${f.localName === 'button' ? 'button' : 'control'} a mod makes can't go inside a form`); continue; }
         if (f.hasAttribute('form')) continue; // (it names its form: where it is doesn't change that)
@@ -526,7 +563,12 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
       }
       for (const c of customIn(k)) if (!created.has(c) && c.closest('form') !== dest) fail(`the page's own <${c.localName}> can't be moved into, out of or between forms (it may be a form field)`);
       for (const o of optionsIn(k)) {
-        if (created.has(o)) continue;
+        if (created.has(o)) {
+          const own = o.closest('select, datalist');
+          const list = own && k.contains(own) ? own : destList; // (its own select comes with it, or it lands in the destination's)
+          if (list && !created.has(list)) fail(`an <${o.localName}> a mod makes can't go inside the page's own <${list.localName}> (a mod's options go in a select the mod made)`);
+          continue;
+        }
         const now = o.closest('select');
         const after = now && k.contains(now) ? now : destSelect; // (its select moves with it, or it goes where it's put)
         if (after !== now) fail(`the page's own <${o.localName}> can't be moved out of its select or into another`);
@@ -538,14 +580,19 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   // (an SVG element has no isContentEditable of its own: it's in an editor when the HTML element it's in is)
   const inEditor = (n) => { for (let a = n; a && a.nodeType === 1; a = a.parentElement) if (typeof a.isContentEditable === 'boolean') return a.isContentEditable; return false; };
   const insideEditor = (n) => inEditor(n) && inEditor(n.parentElement);
+  // (and a <textarea>'s own text: its starting value, which a site may fill with a saved draft, and which React
+  // keeps in step with what's typed in a controlled one (it sets defaultValue): what's typed, by another name)
+  const inTextarea = (n) => !!n && n.nodeType === 1 && n.localName === 'textarea';
   const visibleText = (n) => {
-    if (inEditor(n)) return '';
-    if (D.designMode !== 'on' && !n.querySelector('[contenteditable]')) return n.textContent;
+    if (inEditor(n) || inTextarea(n)) return '';
+    if (D.designMode !== 'on' && !n.querySelector('[contenteditable], textarea')) return n.textContent;
     let out = '';
     const tw = D.createTreeWalker(n, 4 /* NodeFilter.SHOW_TEXT */);
-    for (let t = tw.nextNode(); t; t = tw.nextNode()) if (!inEditor(t.parentElement)) out += t.data;
+    for (let t = tw.nextNode(); t; t = tw.nextNode()) if (!inEditor(t.parentElement) && !inTextarea(t.parentElement)) out += t.data;
     return out;
   };
+  // (whether the browser draws an element: one it doesn't has no boxes)
+  const drawn = (n) => { try { return typeof n.getClientRects === 'function' && n.getClientRects().length > 0; } catch { return false; } };
   // Taking a page field out of its form (removing it, or what holds it, or writing over what holds it)
   // changes what the form sends, as moving it does.
   const fieldsOwned = (n) => fieldsIn(n).filter((f) => !created.has(f) && f.form);
@@ -609,6 +656,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     'block-events': ['choosing which of the user\'s actions the page sees', 'what one reads could decide which of the user\'s actions the page\'s code sees, and it may send that on'],
     embeds: ['offering the page\'s videos', 'what one reads could reach a video\'s host through which video is offered'],
     sound: ['playing sound', 'what one reads could become sounds a device nearby could pick up'],
+    load: ['loading data from other sites', 'what one reads could decide which address the other loads, and when, which that site sees'],
   };
   const inPlay = new Set(); // (the powers of the boxed mods that have run on this page, @migrate as site-storage)
   const uploadReaders = new Set(); // (boxed mods handed a picture the user attached on this page: edit-uploads reads it)
@@ -719,6 +767,17 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   const LABEL_ATTRS = /^(aria-label|aria-labelledby|aria-description|title|alt|value)$/;
   const foldWords = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
   const saysOf = (n) => foldWords(`${n.getAttribute('aria-label') || ''} ${n.textContent || ''} ${n.getAttribute('title') || ''}`);
+  // (the header's words, as whole words: "Follow" isn't what "Unfollow" says, nor "Like" what "Unlike" does: no
+  // letter, digit or accent directly before or after them, in any script)
+  const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
+  const saysWords = (says, words) => {
+    if (!words) return true;
+    for (let i = says.indexOf(words); i >= 0; i = says.indexOf(words, i + 1)) {
+      const before = [...says.slice(Math.max(0, i - 2), i)].pop() || '', after = [...says.slice(i + words.length, i + words.length + 2)][0] || '';
+      if (!WORD_CHAR.test(before) && !WORD_CHAR.test(after)) return true;
+    }
+    return false;
+  };
   // (click: also not after another mod changed a draft, unless the clicking mod has write-drafts: a click could
   // send it)
   const clickOk = (api) => {
@@ -739,19 +798,38 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   // in a draft before anything is posted (a link preview), so the text a mod writes may only have the
   // addresses already in what the user typed there, or in a link on the page: no address it made up.
   const ADDRESS = /(?:[a-z][a-z0-9+.-]*:\/\/|www[.\u3002\uff0e\uff61])[^\s<>"'`]+|(?:[\p{L}\p{N}][\p{L}\p{N}-]{0,62}[.\u3002\uff0e\uff61])+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})(?![\p{L}\p{N}-])(?:[/?#:][^\s<>"'`]*)?|\b\d{1,3}(?:\.\d{1,3}){3}\b/giu;
-  const linkHas = (t) => { for (const a of D.links) if (!created.has(a) && String(a.href).toLowerCase().includes(t)) return true; return false; };
+  const linkHas = (t) => { for (const a of D.links) if (pageLink(a) && String(a.href).toLowerCase().includes(t)) return true; return false; };
   // (site-storage: a name on the page's own site (timsrobot.com/robot on timsrobot.com) isn't a new address to the
   // site, which keeps and reads its own; another site's is: the site's own code could fetch or send it on)
   const onOwnSite = (t) => {
     const h = t.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#:\s]/)[0].replace(/[.\u3002\uff0e\uff61]+$/, '').replace(/^www[.\u3002\uff0e\uff61]/, '');
     return !!SITE_BASE && (h === SITE_BASE || h.endsWith(`.${SITE_BASE}`));
   };
+  // (site-storage and @migrate: a key named like a login is never a boxed mod's. helper/lib/boxpowers.js has the
+  // same three patterns, and says how they read; tests/guards-box.test.js keeps them in step.)
+  const TOKENISH = /(^|[^a-z])(auth|token|session|sess|secret|passw|pwd|jwt|csrf|xsrf|credential|api[-_]?key|bearer|login|oauth)/i;
+  // (and where a name is written in one piece: the word capitalised after a small letter, accessToken, userSession,
+  // or in capitals, PHPSESSID, JSESSIONID. Not the letters anywhere: coauthor and assessment are plain words.)
+  const CAMELISH = /[a-z](Auth|Token|Session|Sess|Secret|Passw|Pwd|Jwt|JWT|Csrf|CSRF|Xsrf|XSRF|Credential|Api[-_]?[Kk]ey|API[-_]?[Kk]ey|Bearer|Login|OAuth|Oauth)|AUTH|TOKEN|SESS|SECRET|PASSW|PWD|JWT|CSRF|XSRF|CREDENTIAL|API[-_]?KEY|BEARER|LOGIN/;
+  const SIDISH = /(^|[^A-Za-z])[Ss][Ii][Dd]|[a-z]S[Ii][Dd](?![a-z])|SID/;
+  const loginNamed = (k) => TOKENISH.test(k) || CAMELISH.test(k) || SIDISH.test(k);
   const noNewAddress = (before, after, { ownSite = false } = {}) => {
-    const was = String(before).toLowerCase();
-    for (const m of String(after).matchAll(ADDRESS)) {
-      const t = m[0].toLowerCase();
-      if (ownSite && !/@/.test(t.split(/[/?#]/)[0]) && onOwnSite(t)) continue;
-      if (!was.includes(t) && !linkHas(t)) fail(`"${m[0].slice(0, 80)}" looks like an address that isn't in what the user typed here or in a link on the page: a boxed mod doesn't add addresses to a draft (a site can fetch one for a preview before anything is posted)`);
+    const was = String(before).toLowerCase(), text = String(after);
+    const known = (t) => (ownSite && !/@/.test(t.split(/[/?#]/)[0]) && onOwnSite(t)) || was.includes(t) || linkHas(t);
+    const TAIL = /['`][^\s<>"]*/y;
+    for (const m of text.matchAll(ADDRESS)) {
+      let s = m[0];
+      // (ADDRESS ends an address at a ' or `, and to whoever fetches it either can be part of one: text running on
+      // from the quote, `https://shop.example/p'what-it-read`, would ride on an address the page has. So with what
+      // runs on, up to the next space, it has to be an address that's there too. A quote that only closes one,
+      // 'https://x.com/terms', or ends a sentence's, has nothing but punctuation after it.)
+      if (known(s.toLowerCase())) {
+        TAIL.lastIndex = m.index + s.length;
+        const tail = TAIL.exec(text);
+        if (!tail || !/[\p{L}\p{N}%'`]/u.test(tail[0].slice(1)) || known((s + tail[0]).toLowerCase())) continue;
+        s += tail[0];
+      }
+      fail(`"${s.slice(0, 80)}" looks like an address that isn't in what the user typed here or in a link on the page: a boxed mod doesn't add addresses to a draft (a site can fetch one for a preview before anything is posted)`);
     }
   };
   // (an editor's text after a write: the text before where it goes, what it adds, the rest; `removed`
@@ -799,7 +877,8 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     if (svg ? !SVG_TAGS.has(tag) : from.namespaceURI !== HTML_NS || !TAGS.has(tag)) return null;
     const to = svg ? D.createElementNS(SVG_NS, from.localName) : D.createElement(tag);
     if (tag === 'button' && !svg) to.setAttribute('type', 'button');
-    for (const a of from.attributes) {
+    // (a piece of what's typed in an editor: its kind only, none of its attributes, as attr() gives none there)
+    for (const a of insideEditor(from) ? [] : from.attributes) {
       const n = a.name.toLowerCase();
       if (/^on/.test(n) || n === 'style') continue;
       if (svg) {
@@ -830,8 +909,10 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
       if (n === 'type') continue;
       to.setAttribute(a.name, a.value);
     }
-    for (const c of from.childNodes) {
-      if (c.nodeType === 3) { if (!inEditor(from)) to.append(c.data); }
+    // (an editor's copy is the editor alone: what's typed in it is the user's, the text and the attributes of its
+    // pieces alike: a link's href, a mention's title, an emoji's alt)
+    if (!inEditor(from)) for (const c of from.childNodes) {
+      if (c.nodeType === 3) to.append(c.data);
       else if (c.nodeType === 1) { const k = safeCopy(c, ids); if (k) to.append(k); }
     }
     created.add(to);
@@ -864,8 +945,27 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     return t.localName.includes('-') || SHADOW_HOSTS.has(t.localName);
   };
   // A field whose content stays hidden whatever the mod's powers: passwords and card details.
-  const secretField = (t) => !!t && t.nodeType === 1 && t.localName === 'input' && (String(t.type).toLowerCase() === 'password'
-    || /(^|\s)(cc-[a-z-]+|current-password|new-password|one-time-code)(\s|$)/i.test(String(t.getAttribute('autocomplete') || '')));
+  // And it stays one for the life of the page: a site's "show password" makes the same field type=text, with
+  // what's typed still in it. So TRIF remembers each field it saw as one (wasSecret): whenever it's asked here,
+  // when the user focuses or types in it, and when its type or autocomplete changes from a secret one.
+  const SECRET_AC = /(^|\s)(cc-[a-z-]+|current-password|new-password|one-time-code)(\s|$)/i;
+  const wasSecret = new WeakSet();
+  const secretField = (t) => {
+    if (!t || t.nodeType !== 1 || t.localName !== 'input') return false;
+    if (wasSecret.has(t)) return true;
+    if (String(t.type).toLowerCase() !== 'password' && !SECRET_AC.test(String(t.getAttribute('autocomplete') || ''))) return false;
+    wasSecret.add(t);
+    return true;
+  };
+  try {
+    new MutationObserver((recs) => {
+      for (const r of recs) {
+        const t = r.target, old = String(r.oldValue || '');
+        if (t && t.localName === 'input' && (r.attributeName === 'type' ? old.toLowerCase() === 'password' : SECRET_AC.test(old))) wasSecret.add(t);
+      }
+    }).observe(D, { attributes: true, attributeFilter: ['type', 'autocomplete'], attributeOldValue: true, subtree: true });
+  } catch { /* no observer here: the other two ways still see it */ }
+  if (typeof G.addEventListener === 'function') for (const ty of ['focusin', 'keydown', 'input']) G.addEventListener(ty, (e) => { secretField(pressOf(e)); }, { capture: true, passive: true });
   const isField = (t) => !!t && t.nodeType === 1 && (/^(input|textarea|select)$/.test(t.localName) || t.isContentEditable);
   // Whether a key event's key is hidden from a mod with these powers: `keys` shows keys outside fields and
   // editors (accepting that a field in a closed shadow root can't be seen); `read-drafts` shows them in
@@ -883,6 +983,33 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   // (an event on the mod's own element: one a mod may stop before the page sees it, so the page learns less,
   // never more; the page's own elements, fields and the document need block-events)
   const ownTarget = (e) => !!e.target && e.target.nodeType === 1 && created.has(e.target);
+  // preventDefault() on the page's own events is keeping something the user did from the site, which is what the
+  // block-events power asks for (Tim, 2026-11-23: "Blocking events should be a power. And require a power.").
+  // It works on the mod's own elements, as before, and on the page's (its elements, the window, the document)
+  // only for an event the mod's header declares: `// @powers block-events keydown click(button.cancel)`, a click
+  // only on what the header names. Anywhere else the call does nothing, and the mod's log says why, once a kind
+  // of event. (Beside another mod's read it didn't ask for, the page-wide rules turn it off like trif.block's
+  // function: it decides from what the mod sees.)
+  const preventSaid = new Set();
+  const mayPrevent = (e, api) => {
+    if (ownTarget(e)) return true;
+    const type = String(e.type);
+    const decl = api.powers && api.powers.has('block-events') ? ((api.args && api.args['block-events']) || []).map((a) => /^([a-z]+)(?:\((.+)\))?$/.exec(String(a))).filter((m) => m && m[1] === type) : [];
+    let ok = decl.length > 0;
+    if (ok && !decl.some((m) => !m[2])) {
+      const p = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const t = p[0] || e.target;
+      ok = decl.some((m) => { try { return !!(t && t.nodeType === 1 && t.closest(m[2])); } catch { return false; } });
+    }
+    if (ok) { try { partnersOk(api, 'block-events'); } catch { return false; } return true; } // (said once, in its errors: refuse)
+    const k = `${api.mod} ${type}`;
+    if (!preventSaid.has(k)) {
+      preventSaid.add(k);
+      const msg = `preventDefault() did nothing: a ${type} on the page's own elements is the page's to handle unless this mod's header asks to keep it from the site (// @powers block-events ${/click|^contextmenu$/.test(type) ? `${type}(a selector)` : type}, which the user approves; a click only on what the header names). On the mod's own elements preventDefault() works as it is`;
+      try { push(store.logs, { mod: api.mod, level: 'warn', args: [msg], time: Date.now() }, MAX_LOGS); nativeConsole.warn.call(console, '[TRIF]', api.mod, msg); } catch { /* the log is full or gone */ }
+    }
+    return false;
+  };
   // Drag and drop between a mod's own elements: what it puts in a drag stays with TRIF (`drag.data`), never in
   // the browser's dataTransfer, which the page (and another app) could read; what comes from outside (files,
   // another app's text, the page's own drags) never reaches the mod.
@@ -916,7 +1043,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     ...(typeof e.animationName === 'string' ? { animationName: e.animationName } : {}), ...(typeof e.propertyName === 'string' ? { propertyName: e.propertyName } : {}),
     ...(typeof e.elapsedTime === 'number' ? { elapsedTime: e.elapsedTime } : {}),
     target: e.target && e.target.nodeType === 1 ? wrap(e.target, api) : null,
-    preventDefault: () => e.preventDefault(),
+    preventDefault: () => { if (mayPrevent(e, api)) e.preventDefault(); },
     stopPropagation: () => { if (!ownTarget(e)) fail('stopping an event is for events on the mod\'s own elements (the page\'s own need the block-events power)'); e.stopPropagation(); },
     stopImmediatePropagation: () => { if (!ownTarget(e)) fail('stopping an event is for events on the mod\'s own elements (the page\'s own need the block-events power)'); e.stopImmediatePropagation(); },
     ...(DRAG.test(String(e.type)) ? { dataTransfer: dataOf(e) } : {}),
@@ -1221,16 +1348,9 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   const apis = new Map(); // mod id -> its api
   // ---- site-data (docs/POWERS.md, SAFE-MODS.md "trif.filterResponse"): the page's side (runtime.js
   // pageBridge) hands JSON responses over as text, during an event; the mods' filters run on copies; what
-  // they return may only remove or reorder: every string, number and boolean in it, and every object key, has
-  // to be in what the site sent, a string or number no more times than it was, or TRIF keeps the original.
+  // they return may only take things out, reorder a list's items and move whole items, nothing else changing
+  // place (extension/sitedata.js, handed in as `siteDataCheck`), or TRIF keeps the original.
   const filters = []; // {re, glob, call, mod}
-  const tally = (v, strs, nums, keys, depth = 0) => {
-    if (depth > 100) throw new TypeError('too deep');
-    if (typeof v === 'string') strs.set(v, (strs.get(v) || 0) + 1);
-    else if (typeof v === 'number' || typeof v === 'boolean') nums.set(`${typeof v}:${v}`, (nums.get(`${typeof v}:${v}`) || 0) + 1);
-    else if (Array.isArray(v)) for (const x of v) tally(x, strs, nums, keys, depth + 1);
-    else if (v && typeof v === 'object') for (const k of Object.keys(v)) { keys.add(k); tally(v[k], strs, nums, keys, depth + 1); }
-  };
   // (B6: an address the site sent with whole query parameters taken out: the same scheme, host, path and #,
   // the rest of its parameters as they were, in their order; only an address on this page's own site (its
   // host, without www., or a host under it): which parameters a mod keeps is its choice, so it could carry
@@ -1251,33 +1371,6 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     let i = 0;
     for (const [k, v] of all) if (i < kept.length && kept[i][0] === k && kept[i][1] === v) i++;
     return i === kept.length && kept.length < all.length;
-  };
-  // Every string in the output is one the site sent, used no more times than it was sent; or a shortened copy of
-  // one (B6) that the site sent and that isn't used up itself: each string the site sent goes once, as it is or
-  // shortened (so a text that's also the shortened form of a longer one counts against both supplies).
-  const invented = (input, output) => {
-    const si = new Map(), ni = new Map(), ki = new Set(), so = new Map(), no = new Map(), ko = new Set();
-    tally(input, si, ni, ki); tally(output, so, no, ko);
-    for (const k of ko) if (!ki.has(k)) return `the key "${k.slice(0, 60)}" isn't in what the site sent`;
-    const left = new Map(si); // (what's left of each string the site sent, once the output's own copies are taken)
-    const short = [];
-    for (const [v, c] of so) {
-      const have = left.get(v) || 0;
-      left.set(v, Math.max(0, have - c));
-      if (have < c) short.push([v, c - have]);
-    }
-    for (const [v, n] of short) {
-      let need = n;
-      if (typeof v === 'string' && v.includes('/') && v.length <= 4000) {
-        for (const [u, c] of left) {
-          if (!need) break;
-          if (c > 0 && shortenedFrom(v, u)) { const take = Math.min(c, need); left.set(u, c - take); need -= take; }
-        }
-      }
-      if (need) return `the text "${v.slice(0, 60)}" ${si.has(v) ? 'more times than' : 'isn\'t in'} what the site sent`;
-    }
-    for (const [v, c] of no) if ((ni.get(v) || 0) < c) return `the value ${v.replace(/^\w+:/, '')} ${ni.has(v) ? 'more times than' : 'isn\'t in'} what the site sent`;
-    return null;
   };
   let filterListening = false;
   const announceFilters = () => { D.dispatchEvent(new CustomEvent('trif:filter-patterns', { detail: JSON.stringify(filters.map((f) => f.glob)) })); };
@@ -1342,8 +1435,8 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
         let out;
         try { out = JSON.parse(JSON.stringify(r === undefined ? copy : r)); } catch { report(f.mod, new TypeError('TRIF sandbox: a filter returns plain data: TRIF kept what the site sent')); continue; }
         let why;
-        try { why = invented(original, out); } catch { why = 'it was too deep to check'; }
-        if (why) { report(f.mod, new TypeError(`TRIF sandbox: a filter may only remove or reorder, and ${why}: TRIF kept what the site sent`)); continue; }
+        try { why = siteDataCheck(original, out, shortenedFrom); } catch { why = 'it was too deep to check'; }
+        if (why) { report(f.mod, new TypeError(`TRIF sandbox: a filter may only take things out, reorder a list's items or move whole items intact, and ${why}: TRIF kept what the site sent`)); continue; }
         // (a filter that changed nothing leaves the response as the site sent it, its very text, not
         // re-serialized: as if the filter weren't there)
         let same = false;
@@ -1375,6 +1468,21 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
   };
   // ---- page-data: the page's side answers during the event (runtime.js pageBridge)
   let pageDataAnswer = null;
+  // What's typed in the page's password and card fields now (secretField), for pageData to leave out.
+  const withoutSecrets = (v) => {
+    const secrets = [];
+    try { for (const f of D.querySelectorAll('input')) if (secretField(f) && typeof f.value === 'string' && f.value) secrets.push(f.value); } catch { /* none found */ }
+    if (!secrets.length) return v;
+    const clean = (x, depth) => {
+      if (typeof x === 'string') return secrets.some((s) => x === s || (s.length >= 4 && x.includes(s))) ? null : x;
+      if (!x || typeof x !== 'object' || depth > 64) return x;
+      if (Array.isArray(x)) return x.map((y) => clean(y, depth + 1));
+      const o = {};
+      for (const k of Object.keys(x)) o[k] = clean(x[k], depth + 1);
+      return o;
+    };
+    return clean(v, 0);
+  };
   // (mods: channels between this page's boxed mods; in a page script, shared with the page's other ones)
   const channels = SANDBOX ? new Map() : (G.__trifChannels || (Object.defineProperty(G, '__trifChannels', { value: new Map() }), G.__trifChannels));
   D.addEventListener('trif:page-data-answer', (e) => { pageDataAnswer = typeof e.detail === 'string' ? e.detail : null; }, true);
@@ -1444,7 +1552,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     const css = (text, opts) => {
       const t = str(text, 'CSS', 500000);
       if (!cssOk(t)) fail('that CSS loads from an address (only data:, #somewhere, or an image the page shows), or has escapes outside strings');
-      if (READS_FIELDS.test(t)) fail('CSS can\'t select by the value attribute or :autofill (it would read what\'s typed in a field)');
+      if (readsFields(t)) fail('CSS can\'t select by the value attribute or :autofill (it would read what\'s typed in a field)');
       if (opts !== undefined) {
         if (!opts || typeof opts !== 'object' || typeof opts.shadow !== 'string') fail('css\'s options are { shadow: \'a selector for the hosts\' }');
         // (into the shadow roots, open or closed, of the hosts that match, now and as they come: TRIF adds the
@@ -1567,7 +1675,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     const contextsMade = []; // (when this mod made its contexts: at most 6 a minute)
     // (every function here guarded: a browser error, thrown or rejected, reaches the mod as plain text)
     const clean = (e) => (e instanceof TypeError && /^TRIF sandbox: /.test(e.message) ? e : new TypeError(`TRIF sandbox: ${String(e && e.message ? e.message : e).slice(0, 500)}`));
-    const hardenAll = (o) => { for (const k of Object.keys(o)) { const d = Object.getOwnPropertyDescriptor(o, k); if (typeof d.value === 'function') { const fn = d.value; o[k] = function (...a) { let r; try { r = fn.apply(this, a); } catch (e) { throw clean(e); } return r && typeof r.then === 'function' ? r.then((x) => x, (e) => { throw clean(e); }) : r; }; } } return harden(o); };
+    const hardenAll = (o) => { for (const k of Object.keys(o)) { const d = Object.getOwnPropertyDescriptor(o, k); if (typeof d.value === 'function') { const fn = d.value; o[k] = function (...a) { let r; try { r = fn.apply(this, a); } catch (e) { throw clean(e); } return r && typeof r.then === 'function' ? ownPromise(r, (x) => x, (e) => { throw clean(e); }) : r; }; } } return harden(o); };
     const num = (v, what) => { if (typeof v !== 'number' || !Number.isFinite(v)) fail(`${what} must be a number`); return v; };
     const opt = (o) => (o && typeof o === 'object' ? o : {});
     // A list of numbers, copied into TRIF's own array before the browser sees it: an Array of plain number
@@ -1716,9 +1824,9 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
         Object.defineProperties(api, Object.getOwnPropertyDescriptors({
           // (the mod's own context's clock: paused, resumed, closed (the next trif.audio() makes a new one), and
           // how late its sound comes out, in seconds)
-          resume: () => { live(); if (audio && audio.ctx === ctx) audio.paused = false; return ctx.resume().then(() => ctx.state, () => ctx.state); },
-          suspend: () => { if (audio && audio.ctx === ctx) audio.paused = true; return ctx.suspend().then(() => ctx.state, () => ctx.state); },
-          close: () => { if (audio && audio.ctx === ctx) audio = null; return ctx.close().then(() => 'closed', () => ctx.state); },
+          resume: () => { live(); if (audio && audio.ctx === ctx) audio.paused = false; return ownPromise(ctx.resume(), () => ctx.state, () => ctx.state); },
+          suspend: () => { if (audio && audio.ctx === ctx) audio.paused = true; return ownPromise(ctx.suspend(), () => ctx.state, () => ctx.state); },
+          close: () => { if (audio && audio.ctx === ctx) audio = null; return ownPromise(ctx.close(), () => 'closed', () => ctx.state); },
           get latency() { return harden({ base: Number(ctx.baseLatency) || 0, output: Number(ctx.outputLatency) || 0 }); },
           // An offline render of the mod's own graph: build(audio) makes it, with the same API on a context that
           // only renders; what comes back is numbers (each channel's samples, its peak and RMS). Up to 10 s, one
@@ -1807,8 +1915,16 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
       if (!/^(local|session|cookie)$/.test(a)) fail('storage is \'local\', \'session\' or \'cookie\'');
       const declared = argsOf('site-storage').filter((k) => k.startsWith(`${a}:`)).map((k) => k.slice(a.length + 1));
       if (!declared.length) fail(`the header names no ${a}: keys (@powers site-storage ${a}:a-key)`);
-      const ok = (k) => declared.some((d) => (d.endsWith('*') ? k.startsWith(d.slice(0, -1)) : k === d));
-      const keyOk = (k) => { str(k, 'a key', 200); if (!ok(k)) fail(`"${k.slice(0, 60)}" isn't one of the header's keys (${declared.join(', ')})`); return k; };
+      // (never a key named like a login: the helper refuses such a name in the header, as written; the real key
+      // a prefix takes in (tok* and `token`) is asked here, the same way, as it's read, listed or written)
+      const named = (k) => declared.some((d) => (d.endsWith('*') ? k.startsWith(d.slice(0, -1)) : k === d));
+      const ok = (k) => named(k) && !loginNamed(k);
+      const keyOk = (k) => {
+        str(k, 'a key', 200);
+        if (!named(k)) fail(`"${k.slice(0, 60)}" isn't one of the header's keys (${declared.join(', ')})`);
+        if (loginNamed(k)) fail(`"${k.slice(0, 60)}" is named like a login (token, session, auth…): a boxed mod doesn't get those`);
+        return k;
+      };
       const st = a === 'local' ? G.localStorage : a === 'session' ? G.sessionStorage : null;
       const cookies = () => { const out = {}; for (const part of String(D.cookie || '').split(/;\s*/)) { const i = part.indexOf('='); if (i > 0) out[decodeURIComponent(part.slice(0, i))] = part.slice(i + 1); } return out; };
       return harden({
@@ -1841,7 +1957,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
           const name = rest.join(':');
           const st = area === 'session' ? G.sessionStorage : G.localStorage;
           const raw = st.getItem(name);
-          if (raw === null || name.length > 100 || raw.length > 1024 * 1024) continue;
+          if (raw === null || name.length > 100 || raw.length > 1024 * 1024 || loginNamed(name)) continue;
           let json;
           try { JSON.parse(raw); json = raw; } catch { json = JSON.stringify(raw); }
           await send({ trifSandbox: 'settings.save', mod: modId, key: name, json });
@@ -1875,6 +1991,9 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
       let rest = u.pathname + u.search;
       for (const ch of rules[0].slice(1)) { const i = ch.indexOf('→'); const from = ch.slice(0, i), to = ch.slice(i + 1); if (rest.includes(from)) rest = rest.replace(from, to); }
       const abs = `${u.origin}${rest}`;
+      // (still on the picture's own host: a change that takes the path's first / would join the host's name to
+      // what follows, pbs.twimg.com.other.example)
+      { let on = ''; try { on = new URL(abs).origin; } catch { /* not an address */ } if (!rest.startsWith('/') || on !== u.origin) fail('the header\'s change would take that picture\'s address to another host'); }
       // (a picture that's already the size the header asks for (_400x400 when it changes _normal to _400x400):
       // the same address again, which with pixels is fetched with CORS so they can be read: no new address,
       // nothing the header doesn't allow. Tim, 11-14: his X profile picture is shown at 400×400, so Profile
@@ -1930,6 +2049,31 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
       });
       return wrap(b, self);
     };
+    // load: data from the header's addresses (`// @powers load https://example.com/api/feed?page={1-50}`), which
+    // TRIF's background fetches outside the page, so the page's Content Security Policy doesn't apply: GET only,
+    // no body, headers or cookies of the mod's. The rules (only the header's addresses; values only the header's,
+    // small numbers, or what that server sent back; the caps) are extension/loadpower.js's, and the background,
+    // with its own copy of the header, is the one that decides (background.js loadForMod): this only asks.
+    // As a page script (Safari) it isn't there: lib.js sandboxFallback keeps such a mod waiting.
+    const load = async (url, o) => {
+      needs('load');
+      notLeaving();
+      str(url, 'an address', 4000);
+      let as = null;
+      if (o !== undefined) {
+        if (!o || typeof o !== 'object' || Array.isArray(o)) fail('trif.load\'s options are { as: \'json\' } or { as: \'text\' }');
+        for (const k of Object.keys(o)) if (k !== 'as') fail(`trif.load takes only { as }: it always loads with GET, with no body, headers or cookies of the mod's (${String(k).slice(0, 40)} isn't an option)`);
+        as = o.as === undefined ? null : o.as;
+        if (as !== null && as !== 'json' && as !== 'text') fail('trif.load\'s `as` is \'json\' or \'text\'');
+      }
+      partnersOk(self, 'load');
+      if (!SANDBOX || !send) fail('trif.load only works in TRIF\'s sandbox (Chrome and Firefox): this browser can\'t load outside the page for a boxed mod');
+      let r;
+      try { r = await send({ trifSandbox: 'load', mod: modId, key: 'load', url, as }); } catch (e) { fail(`trif.load: ${String(e && e.message ? e.message : e).slice(0, 300)}`); }
+      if (!r || !r.ok) fail(r && r.error && r.error !== 'unknown' ? String(r.error).slice(0, 600) : 'trif.load isn\'t in this version of TRIF here');
+      const a = r.res || {};
+      return harden({ ok: !!a.ok, status: Number(a.status) || 0, type: a.type === 'json' ? 'json' : 'text', data: harden(a.data === undefined ? null : a.data) });
+    };
     // local-fonts: the fonts installed here, after the browser's own prompt (call it from the user's click)
     const localFonts = async () => {
       needs('local-fonts');
@@ -1983,7 +2127,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     const trifApi = {
       ...(grant.style && typeof grant.style === 'object' ? { style: Object.freeze(styleValues) } : {}),
       css, observe, text, settings, audio: audioApi, changes, wrap: wrapTextIn, onUrl, ready: readyP, loaded: loadedP,
-      block, signal, storage, imageVariant, onUpload, embed, localFonts, reload,
+      block, signal, storage, imageVariant, onUpload, embed, localFonts, reload, load,
       // site-data: filter the site's JSON responses whose address matches `glob` (* for anything)
       filterResponse: (glob, fn) => {
         needs('site-data');
@@ -2016,6 +2160,8 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
           }
         }
         if (!abs) { try { const u = new URL(p, location.href); if (u.origin === ORIGIN && shownLink(u.href)) abs = u.href; } catch { /* not an address */ } }
+        // (a header's page is a page of this site: `//other.example/x` reads as a path and is another site's address)
+        if (abs) { let on = ''; try { on = new URL(abs).origin; } catch { /* not an address */ } if (on !== ORIGIN) abs = null; }
         if (!abs) fail(`"${p.slice(0, 80)}" isn't one of the header's pages (${paths.join(', ') || 'none'}), or a link to this site that the page shows`);
         // (in the app: TRIF moves the address and tells the page's router, as its back button would)
         if (inApp && typeof inApp === 'object' && inApp.inApp) return travel(() => { history.pushState(null, '', abs); G.dispatchEvent(new PopStateEvent('popstate', { state: null })); }, false);
@@ -2130,7 +2276,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
         }
         return wrap(host, self);
       },
-      hide: (sel) => { const r = css(`${selectorOk(sel)} { display: none !important; }`); watch(modId, sel); return r; },
+      hide: (sel) => { const r = css(`${selectorOk(sel)} { display: none !important; }`); watch(modId, sel, 'hide'); return r; },
       log: logTo(modId, 'log'), warn: logTo(modId, 'warn'), error: logTo(modId, 'error'),
     };
     const consoleApi = { log: logTo(modId, 'log'), info: logTo(modId, 'log'), debug: logTo(modId, 'log'), warn: logTo(modId, 'warn'), error: logTo(modId, 'error') };
@@ -2349,7 +2495,9 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     const had = m.get(p);
     if (had) had.mod = mod; else m.set(p, { mod, prev: node.style.getPropertyValue(p), prio: node.style.getPropertyPriority(p) });
   };
-  const moving = (kids) => { let m = null; for (const k of kids) { if (typeof k === 'string' || created.has(k) || !k.isConnected) continue; if (m === null) m = cur().mod; movedBy.set(k, m); } };
+  // (and, for click(): every node of the page's that a boxed mod put somewhere, also one it had taken off the page first)
+  const placed = new WeakSet();
+  const moving = (kids) => { let m = null; for (const k of kids) { if (typeof k === 'string' || created.has(k)) continue; placed.add(k); if (!k.isConnected) continue; if (m === null) m = cur().mod; movedBy.set(k, m); } };
   const upOf = (n) => n.parentElement || (n.parentNode && n.parentNode.host) || null;
   let undone = null;
   const cjAnswer = (o) => D.dispatchEvent(new CustomEvent('trif:cj-answer', { detail: JSON.stringify(o) }));
@@ -2491,7 +2639,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
       get playState() { return String(a.playState); },
       get playbackRate() { return a.playbackRate; },
       get mine() { return animOwner.get(a) === api.mod; },
-      get finished() { return a.finished.then(() => true, () => false); },
+      get finished() { return ownPromise(a.finished, () => true, () => false); },
       play: act('play'), pause: act('pause'), cancel: act('cancel'), finish: act('finish'), reverse: act('reverse'),
       setCurrentTime: guardShared((t) => { mine(); if (typeof t !== 'number' || !Number.isFinite(t)) fail('a time is a number of milliseconds'); a.currentTime = t; }),
       setPlaybackRate: guardShared((r) => { mine(); if (typeof r !== 'number' || !Number.isFinite(r)) fail('a rate is a number'); a.playbackRate = r; }),
@@ -2523,8 +2671,11 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     get innerText() {
       const n = nodeOf(this);
       if (cur().powers.has('read-drafts')) return String(n.innerText ?? n.textContent);
-      if (inEditor(n)) return '';
+      if (inEditor(n) || inTextarea(n)) return '';
       if (D.designMode === 'on' || n.querySelector('[contenteditable]')) return visibleText(n);
+      // (a textarea inside: the browser's innerText leaves a textarea's own text out of what it draws, but for an
+      // element it doesn't draw (display: none, which a mod can set) innerText is textContent, that text with it)
+      if ((typeof n.innerText !== 'string' || !drawn(n)) && n.querySelector('textarea')) return visibleText(n);
       return String(n.innerText ?? n.textContent);
     },
     // layout, read only (scrolling the page's elements would make it load what's lazy)
@@ -2601,7 +2752,11 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
       const a = pageDataAnswer;
       pageDataAnswer = null;
       if (a === null) return null;
-      try { return JSON.parse(a); } catch { return null; }
+      // (never what's typed in a password or card field, as `.value` never is: React keeps it in the field's props
+      // and in the state of the components above it, so the page's data can hold it wherever the mod looks from.
+      // Any text in the answer that is one of those fields' values now, or holds one of four characters or more,
+      // comes back as null.)
+      try { return withoutSecrets(JSON.parse(a)); } catch { return null; }
     },
     get checked() { const n = nodeOf(this); return n.localName === 'input' ? !!n.checked : false; },
     setChecked(on) { const n = nodeOf(this); if (!created.has(n) || n.localName !== 'input') fail('setChecked is for the mod\'s own checkboxes'); n.checked = !!on; },
@@ -2630,8 +2785,15 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
       }
       // (site-data, B6: also a link the page shows with whole query parameters taken out)
       const fewer = () => { try { const abs = new URL(v, location.href).href; return [...D.links].some((a) => !created.has(a) && shortenedFrom(abs, a.href)); } catch { return false; } };
-      if ((n === 'href' || n === 'src') && !urlOk(v, n) && !(n === 'href' && node.localName === 'a' && cur().powers.has('site-data') && fewer())) fail(n === 'src' ? 'src only takes data:/blob: images, or the address of an image the page already shows' : 'href only takes #somewhere, or an address a link on the page already has');
+      // (a page link a boxed mod re-pointed, set again to the address it has: no change, as before it was the mod's)
+      const again = () => { try { const abs = new URL(v, location.href).href; return /^https?:/.test(abs) && !created.has(node) && !pageLink(node) && node.href === abs; } catch { return false; } };
+      if ((n === 'href' || n === 'src') && !urlOk(v, n) && !(n === 'href' && node.localName === 'a' && (again() || (cur().powers.has('site-data') && fewer())))) fail(n === 'src' ? 'src only takes data:/blob: images, or the address of an image the page already shows' : 'href only takes #somewhere, or an address a link on the page already has');
+      // (the page's link, with an address a boxed mod chose: the mod's from here on, shownLink; one set to the
+      // very text the page gave it stays the page's. The same address written another way doesn't: `b` for
+      // /a/b is another address once the page's own address moves.)
+      const kept = n === 'href' && !created.has(node) && pageLink(node) && node.getAttribute('href') === v;
       node.setAttribute(n, v);
+      if (n === 'href' && !created.has(node) && !kept) relinked.set(node, node.getAttribute('href'));
       if (LABEL_ATTRS.test(n)) relabel(node);
     },
     removeAttr(name) {
@@ -2789,7 +2951,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     on(type, fn, opts) { const n = nodeOf(this); return cur().listen(n, type, fn, opts); },
     // (only the mod's own: a page's canvas may be a signature pad or a drawing the page uploads: audit AU-6)
     // media: the page's own audio and video
-    play() { const n = mediaOf(this); const p = n.play(); return p && typeof p.then === 'function' ? p.then(() => true, () => false) : true; },
+    play() { const n = mediaOf(this); const p = n.play(); return p && typeof p.then === 'function' ? ownPromise(p, () => true, () => false) : true; },
     pause() { mediaOf(this).pause(); },
     setMuted(on) { mediaOf(this).muted = !!on; },
     setVolume(v) { if (typeof v !== 'number' || !(v >= 0 && v <= 1)) fail('a volume is from 0 to 1'); mediaOf(this).volume = v; },
@@ -2810,14 +2972,20 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
         if (!hit) continue;
         const q = /^["\u201c](.+)["\u201d]$/.exec(words);
         if (!q) { ok = true; break; }
-        if (!relabelled.has(n) && saysOf(n).includes(foldWords(q[1]))) { ok = true; break; }
+        if (!relabelled.has(n) && saysWords(saysOf(n), foldWords(q[1]))) { ok = true; break; }
         wanted = q[1];
       }
       if (!ok && wanted !== null) fail(relabelled.has(n) ? `the header lets this mod click what says "${wanted}", and a boxed mod changed what this says, so TRIF can't tell` : `the header lets this mod click what says "${wanted}", and this says "${saysOf(n).slice(0, 60)}"`);
       if (!ok) fail('that isn\'t one of the things the header says this mod may click');
       clickOk(api);
       if (submits(n)) fail('a click that would submit or reset a form isn\'t offered, whatever the header says');
+      // (the header's selector and words say what is clicked, not where the click lands: that's the page's as long as
+      // the thing is the page's own, where the page put it. One a boxed mod made, or moved (into a label, a link,
+      // whatever listens there), or a link a boxed mod gave its address, isn't what the hold showed.)
+      if (created.has(n)) fail('a click on an element a boxed mod made isn\'t offered (click is for the page\'s own things)');
+      for (let p = n; p && p.nodeType === 1; p = p.parentElement) if (movedBy.has(p) || placed.has(p) || created.has(p)) fail('a click on something a boxed mod moved (it, or what it\'s in) isn\'t offered: where it is now, the click could do something else');
       const a = n.closest('a[href], area[href]');
+      if (a && !pageLink(a)) fail('a click on a link whose address a boxed mod set isn\'t offered');
       if (a) { let u = null; try { u = new URL(a.href); } catch { /* none */ } if (!u || u.origin !== ORIGIN) fail('a click on a link to another site isn\'t offered'); }
       n.click();
     },
@@ -2881,10 +3049,17 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     inPlay.clear();
     for (const o of apis.values()) for (const p of o.combo) inPlay.add(p);
   };
+  // (a run that doesn't settle: TRIF's background stops waiting for it (boxedRun's timeout) and says so here, so
+  // its reads end then, not with a promise that may never come: a listener it left has none, and the page's
+  // boxed mods go on beside it)
+  const liveRuns = new Map(); // run id -> its api, until it's answered or ended
+  const end = (runId) => { const k = String(runId); const api = liveRuns.get(k); if (!api) return false; liveRuns.delete(k); endRun(api); return true; };
   const evaluate = (runId, source, expression, powers) => {
     const key = String(runId);
     const api = apiFor(`run/${key}`, powers);
+    liveRuns.set(key, api);
     const answer = (env) => {
+      liveRuns.delete(key);
       endRun(api);
       let text;
       try { text = JSON.stringify(env); } catch { text = JSON.stringify({ ok: false, error: 'the result couldn\'t be written out' }); }
@@ -2921,7 +3096,7 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
     // a sheet of TRIF's, which page.styleSheets() leaves out)
     if (api.styleCss && !api.styleApplied) {
       api.styleApplied = true;
-      if (cssOk(api.styleCss) && !READS_FIELDS.test(api.styleCss)) { try { styleSheet(api.styleCss, id); } catch (err) { report(id, err); } } else report(id, new TypeError('TRIF sandbox: the style section\'s CSS loads from an address, or reads a field, so TRIF didn\'t apply it'));
+      if (cssOk(api.styleCss) && !readsFields(api.styleCss)) { try { styleSheet(api.styleCss, id); } catch (err) { report(id, err); } } else report(id, new TypeError('TRIF sandbox: the style section\'s CSS loads from an address, or reads a field, so TRIF didn\'t apply it'));
     }
     try {
       if (SANDBOX) {
@@ -2955,9 +3130,10 @@ export function sandboxRuntime(mode, pageModId, pageFn, pagePowers, pageWide) {
       if (m) { let id = null; for (const k of apis.keys()) if (scriptName(k) === m[1]) { id = k; break; } if (id) report(id, r); }
     });
   } catch { /* none */ }
-  // (evaluate, result: a one-off run and its answer, for TRIF's background; this world's global isn't a mod's to reach)
+  // (evaluate, result, end: a one-off run, its answer, and its end when it gave none in time, for TRIF's background;
+  // this world's global isn't a mod's to reach)
   const result = (runId) => { const k = String(runId); const v = runResults.get(k); if (v === undefined) return null; runResults.delete(k); return v; };
-  Object.defineProperty(G, '__trifSandbox', { value: Object.freeze({ run, evaluate, result, errors: store.errors, logs: store.logs, watched: store.watched, stats }), configurable: false, writable: false });
+  Object.defineProperty(G, '__trifSandbox', { value: Object.freeze({ run, evaluate, result, end, errors: store.errors, logs: store.logs, watched: store.watched, watchedHow: store.watchedHow, stats }), configurable: false, writable: false });
   // (mods that came before the runtime)
   const queued = G.__trifSandboxQueue;
   if (Array.isArray(queued)) { G.__trifSandboxQueue = null; for (const [id, source, powers] of queued) run(id, source, powers); }

@@ -6,24 +6,49 @@ rest, which goes under "### More" (and on the GitHub release). It's written for 
 `node scripts/release.js <version>` needs a section here for the version it releases, and stops when its
 summary is too long.
 
-## 0.3.2
+## 0.4.0
 
+- **TRIF on your phone.** The TRIF browser app is in beta on TestFlight (iPhone for now). Sync with phone
+  keeps your mods in step both ways.
+- **Phone view**: make a site's phone mods on your computer, at a phone's width beside the panel.
+- **No Node.js needed.** `curl -fsSL https://timsrobot.com/install.sh | sh` installs TRIF with its own copy.
+- **A better chat box**: paste screenshots and files, talk instead of typing, and send more while your
+  agent works.
 - **Edit a mod's code in the panel.** TRIF checks it before saving; an edit that lets the mod do more
   waits for your OK.
-- **A click on something a mod hid is stopped**, and TRIF says which mod did it.
-- **Tim's mods get fixes between releases**, signed like TRIF's updates. One you changed is never replaced.
-- **TRIF names your browser**: Brave, Edge, Opera, Vivaldi and Arc aren't all called Chrome any more.
 
 ### More
 
-- The code card's Edit has Undo and Redo, shows the line of anything that stops a save, and never
-  overwrites a change made meanwhile in another editor or by your agent. Undo after saving puts the
-  version before back; History keeps it too.
-- The click guard covers style mods and boxed mods: when you press a button or link that a mod's styles
-  made invisible or moved, the press doesn't reach the page. A control the site itself made invisible
-  still works. The mod's row says "stopped a click".
-- If the fixes for Tim's mods can't be fetched or checked, Settings says why, and so does `trif doctor`.
-- Firefox's forks are named too, in the panel, `trif status`, `trif doctor` and problem reports.
+- **Sync with phone** is in the panel's phone menu. Scan its code with your phone's camera to pair.
+  Switching a mod on or off syncs too (the later change wins), and when both sides changed a mod, both
+  versions are kept. Rename a mod in its code card's Details; synced copies follow it.
+- **Phone view**, in the same menu, shows the page at a phone's width in the window you're in, with TRIF's
+  panel beside it. Your agent knows the page's width, a reload stays in phone view, and Back to desktop
+  keeps the panel open.
+- **The chat box:** each message brings what's in view when you press Send: a screenshot of the visible
+  page, an outline of it, and anything you selected. Paste images or files from your clipboard or Finder.
+  Messages you send while your agent works wait their turn, and Send now sends one at once. The microphone
+  (Chrome, Edge, Safari) keeps listening until you stop it or press Send.
+- **Installing:** people with Node can still run `npx timsrobot setup`. Updating from 0.3 moves TRIF onto
+  its own Node and leaves yours alone. `trif uninstall` takes TRIF off, keeping your mods and settings
+  unless you add `--all`.
+- **Editing code:** Undo and Redo, the line of anything that stops a save, and never overwriting a change
+  made meanwhile in another editor or by your agent. Undo after saving puts the version before back;
+  History keeps it too.
+- **A click on something a mod hid is stopped**, in style mods and boxed mods: the press doesn't reach the
+  page, and the mod's row says "stopped a click". A control the site itself hid still works.
+- **Tim's mods get fixes between releases**, signed like TRIF's updates. One you changed is never
+  replaced. If the fixes can't be fetched or checked, Settings and `trif doctor` say why.
+- **TRIF names your browser**: Brave, Edge, Opera, Vivaldi, Arc and Firefox's forks aren't all called
+  Chrome or Firefox any more.
+- **Mods that break:** fewer false alarms. A mod is judged only on pages where it applied, and TRIF learns
+  what a site shows only some of the time.
+- **Boxed mods can load data** from the addresses their header lists, fetched by TRIF outside the page.
+- **Each site's mods** can be kept from chats on other sites: Settings, "Chats on other sites can read this
+  site's mods" (off to start for sensitive sites).
+- Screenshots without access to every site: the panel asks you to click TRIF's button, then takes it.
+- The update card's Not now puts that version's card away.
+- Security fixes throughout the helper and extension.
 
 ## 0.3.1
 

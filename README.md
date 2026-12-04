@@ -6,7 +6,7 @@ writes a small mod that runs every time that site loads. Mods are small files on
 and on from the side panel.
 
 TRIF uses the coding agent you already have (Claude Code or Codex), on your own account, or an open model
-through Codex (experimental: see [Open models](#open-models-experimental)).
+through Codex (see [Open models](#open-models)).
 TRIF collects nothing: the only thing that ever reaches its developer is a problem report you choose to send.
 
 **Beta.** Expect rough edges, and please send feedback.
@@ -21,42 +21,54 @@ switches stay as they were; in Safari, install the new TRIF.app (see Safari belo
 
 - A Mac (or Linux). Windows isn't supported yet.
 - Google Chrome 138 or newer (or Firefox 153, or Safari 27.2: see below).
-- Node 18 or newer: check with `node --version`, or install it from [nodejs.org](https://nodejs.org).
 - A coding agent: [Claude Code](https://claude.com/claude-code) (you can log in from the side panel), or
   [Codex](https://github.com/openai/codex) 0.138 or newer (`brew install codex`, then `codex login` in a terminal).
   Pick one in the side panel's settings when you have both (each site's chat keeps its own choice of
   agent and model). If you use an Anthropic or OpenAI API key instead of logging in, save it with `trif agent key --agent claude --set-key` (or `--agent codex`):
   it's kept in your Mac's Keychain, and TRIF adds it to the agent's requests itself, so neither the agent
   nor its commands ever get it. (A key you put in TRIF's `config.json` before moves there by itself.)
-  - Or an open model, on your computer or from a provider like OpenRouter, through Codex
-    (experimental): see [Open models](#open-models-experimental).
+  - Or an open model, on your computer or from a provider like OpenRouter, through Codex: see
+    [Open models](#open-models).
 
 ## Install
 
-These steps install the latest release, **0.3.1**, from npm. GitHub's `main` branch is where work in progress
+These steps install the latest release, **0.4.0**. GitHub's `main` branch is where work in progress
 lands: it can have features the release doesn't (and new bugs), so don't install from a checkout of it
 unless you're working on TRIF.
 
 1. **Install the helper.** In a terminal:
 
    ```sh
-   npx timsrobot setup
+   curl -fsSL https://timsrobot.com/install.sh | sh
    ```
 
-   If you were sent a file (`timsrobot-0.3.1.tgz`) instead, run this from the folder it's in:
+   You don't need Node.js: this brings TRIF's own copy, kept in `~/.trif/runtime` and used only by
+   TRIF (it doesn't change a Node you have, or your PATH). Already have Node 18 or newer?
+   `npx timsrobot setup` does the same (npx asks once whether to install the package: type `y`). If you
+   were sent a file (`timsrobot-0.4.0.tgz`) instead, run this from the folder it's in (it needs Node):
 
    ```sh
-   npx --yes --package ./timsrobot-0.3.1.tgz trif setup
+   npx --yes --package ./timsrobot-0.4.0.tgz trif setup
    ```
 
-   npx asks once whether to install the `trif` package: type `y`. This creates `~/.trif` (your mods
-   live in `~/.trif/sites`) and connects it to Chrome. It's safe to run again. On a Mac it then shows the
-   extension folder in Finder and opens `chrome://extensions` in Chrome, and waits, saying as each of
-   the next steps gets done (Ctrl-C skips that).
+   This creates `~/.trif` (your mods live in `~/.trif/sites`) and connects it to Chrome. It's safe to run
+   again. On a Mac it then shows the extension folder in Finder and opens `chrome://extensions`, ready
+   for you to load it unpacked, and waits, saying as each of the next steps gets done (Ctrl-C skips
+   that).
 
-2. **Add the extension to Chrome.** On `chrome://extensions`, turn on **Developer mode** (top right),
-   then drag the `extension` folder from the Finder window onto the page. (Or click **Load unpacked**,
-   press ⌘⇧G and paste: setup put the folder's path, `~/.trif/app/extension`, on your clipboard.)
+2. **Add the extension to Chrome** from the Chrome Web Store:
+   [Add TRIF to Chrome](https://timsrobot.com/chrome). (Until the listing is public, that link comes
+   back here: load it unpacked, below.)
+
+   <a id="load-it-unpacked"></a>**Or load it unpacked** (from a checkout, or if you'd rather): on
+   `chrome://extensions`, turn on **Developer mode** (top right), then drag the `extension` folder from
+   the Finder window onto the page. (Or click **Load unpacked**, press ⌘⇧G and paste: setup put the
+   folder's path, `~/.trif/app/extension`, on your clipboard.) TRIF's updates update this one too.
+
+   **Moving from the unpacked TRIF to the Web Store's:** install the Web Store's, turn your sites on in
+   its side panel, then remove the unpacked one. While you have both, the unpacked one leaves the sites
+   the Web Store's runs mods on to it, so nothing runs twice, and both side panels say what's left to do.
+   (Each keeps its own switches and chats: Chrome keeps every extension's apart.)
 
 3. **Allow it to run mods.** On the **TRIF setup** tab that opens, click **Open TRIF’s Chrome
    settings** and turn on **Allow User Scripts**.
@@ -71,8 +83,9 @@ unless you're working on TRIF.
 
 ### Firefox
 
-TRIF also runs in Firefox 153 or newer. Open Firefox once before running `npx timsrobot setup`, so setup
-finds it (or run `npx timsrobot setup --browser firefox`). If Firefox was open during setup, quit it
+TRIF also runs in Firefox 153 or newer. Open Firefox once before installing the helper, so setup finds
+it (or run `curl -fsSL https://timsrobot.com/install.sh | sh -s -- --browser firefox`, or
+`~/.trif/bin/trif setup --browser firefox` if TRIF is already installed). If Firefox was open during setup, quit it
 completely and reopen it. Then open
 [trif-firefox.xpi](https://github.com/acapellascience/trif/releases/latest/download/trif-firefox.xpi)
 in Firefox and click **Add** to install the add-on (if Firefox downloads it instead, drag the file onto
@@ -90,7 +103,7 @@ this is for trying it out:
 
 1. From a checkout of this repo, `node scripts/build-safari.js` (needs Xcode) makes
    `dist/safari-app/TRIF.app`. Open it once: it adds the TRIF extension to Safari.
-2. `npx timsrobot setup --browser safari` starts the Safari bridge, a small background program
+2. `curl -fsSL https://timsrobot.com/install.sh | sh -s -- --browser safari` starts the Safari bridge, a small background program
    Safari's extension talks to (Safari can't start the helper itself the way Chrome does). It starts again
    whenever you log in.
 3. In Safari: Settings → Advanced, tick "Show features for web developers"; Settings → Developer, tick
@@ -131,6 +144,12 @@ Settings → Extensions and delete the old WebMods app.
 - Commands: `/model sonnet` (or `opus`, `haiku`, `default`: Opus for Claude Code, Codex's own for Codex) switches the model, `/clear` starts a new
   chat, `/compact` shrinks a long conversation, `/context` shows how full it is, `/help` lists these.
 
+### On your phone
+
+TRIF is also a browser app for your phone (iPhone only for now, in beta). It runs your phone mods, makes new
+ones, and syncs them with TRIF on your computer. To get it, open Settings in the side panel and, under
+**Connect a phone**, click **Get it**. How it all works: [Using TRIF on your phone](docs/PHONE-GUIDE.md).
+
 ### Tim's starter mods
 
 Optional: the setup page asks, site by site, before adding them (or `trif setup --examples [sites]`;
@@ -151,7 +170,7 @@ panel on its site.
 - **Instagram:** Only Following (no suggested posts or ads), Hide Reposts, Hide AI, and
   Desaturate (colours down to 35%).
 
-## Open models (experimental)
+## Open models
 
 Instead of Claude Code or Codex's own models, a chat can run on an **open model**: one on your own
 computer, or one from a provider like OpenRouter, with your own key. It runs through Codex, so you need
@@ -206,13 +225,20 @@ Keychain (without showing it).
 
 When a new version is out, the TRIF panel says so: click **Update** to install it, or **What's new**
 to read what changed first. In Settings, **Install updates automatically** lets it update by itself when
-no chat is running (it's off unless you turn it on). Firefox updates the add-on itself, like any other
+no chat is running (it's off unless you turn it on). That updates the helper and, if you loaded the
+extension unpacked, the extension too. The Chrome Web Store's extension updates from the store, by
+itself, once Google has reviewed the new version (usually within a day or two), so for a while it can be
+a version behind the helper; the panel says so. Firefox updates the add-on itself, like any other
 add-on, about once a day; if the panel says the add-on is older than the rest of TRIF, open about:addons,
 click the gear, then **Check for Updates**. From a terminal: `~/.trif/bin/trif update` (or
 `update --install`).
 
 Updates are signed: TRIF installs only versions signed with its release key, so a copy from anywhere
 else is refused.
+
+TRIF runs on its own copy of Node, and an update brings a new one when TRIF needs it. If you installed
+TRIF before it had its own (with `npx timsrobot setup`), the next update downloads it once (about 30 MB)
+and moves TRIF onto it; the Node you installed is left alone, and TRIF no longer needs it.
 
 Tim's mods can also get fixes between TRIF releases, checked along with TRIF's updates and signed the same
 way. With **Install updates automatically** on, a mod you haven't changed gets the new version (marked
@@ -230,9 +256,10 @@ stops both checks.
 checks every piece and says how to fix what's broken. Common fixes:
 
 - **"Helper isn't connected"**: quit the browser completely and reopen it. If that doesn't help, run
-  `npx timsrobot setup` again, then restart the browser.
+  `curl -fsSL https://timsrobot.com/install.sh | sh` again (it keeps your mods and settings), then restart
+  the browser.
 - **Mods don't run**: make sure **Allow User Scripts** is on (step 3), then reload the page.
-- **Claude Code isn't found**: install it, then run `npx timsrobot setup` again in the same terminal.
+- **Claude Code isn't found**: install it, then run `~/.trif/bin/trif setup` in the same terminal.
 - **"rg" Not Opened** while Codex works: a search tool that ships with Codex hasn't been checked by
   Apple. It's harmless: click Done (Codex works without it).
 
@@ -249,10 +276,18 @@ echo 'export PATH="$HOME/.trif/bin:$PATH"' >> ~/.zshrc
 
 ## Uninstall
 
-Remove TRIF from `chrome://extensions` (Firefox: about:addons; Safari: delete TRIF.app). Remove the API
-keys you saved from the Keychain first, while the command is still there: `~/.trif/bin/trif agent key
---remove-key` (and again with `--agent codex`), and `~/.trif/bin/trif agent open-model --remove-key`
-(they're listed in Keychain Access as "TRIF API key" and "TRIF open model key"). Then delete:
+```sh
+~/.trif/bin/trif uninstall
+```
+
+removes TRIF's helper, its `trif` command, its own Node and its connections to your browsers. Your mods
+(`~/.trif`) and settings stay, so installing TRIF again picks them up; `trif uninstall --all` deletes
+those too, with your paired phones and the API keys TRIF saved. Then remove the extension from
+`chrome://extensions` (Firefox: about:addons; Safari: delete TRIF.app).
+
+If `trif` is already gone, by hand: remove TRIF from `chrome://extensions` (Firefox: about:addons;
+Safari: delete TRIF.app). Remove the API keys you saved from the Keychain (Keychain Access lists them as
+"TRIF API key" and "TRIF open model key"). Then delete:
 
 - `~/.trif`, your mods and TRIF's files (keep a copy of `~/.trif/sites` if you want your mods later),
   and `~/.webmods`, the link to it, if you used TRIF when it was called WebMods;
@@ -326,7 +361,12 @@ are printed instead of emailed); see [site/README.md](site/README.md) to deploy 
 bumps the version, runs the tests, builds both extensions and the npm package, has Mozilla sign the
 Firefox add-on, makes the beta zips (from `beta/`), and writes the update feeds in `updates/`. Then it asks
 before publishing: a tagged commit, a GitHub release with the files, and the feeds last. `--dry-run`
-builds everything into `dist/release/<version>` and publishes nothing.
+builds everything into `dist/release/<version>` and publishes nothing. It also writes `install.sh`, the no-Node
+installer filled in with this release's package and the Node pins in `helper/runtime.json`, each pinned by
+SHA-256, into `site/src/install.js` once the published package checks out: timsrobot.com/install.sh serves it
+after the site is deployed from that commit (never a file on the GitHub release). `node scripts/release.js refresh-runtime --dry-run`
+shows the pins for the newest Node of the pinned major (without `--dry-run` it rewrites
+`helper/runtime.json`; commit that before releasing).
 
 Two things it doesn't do, both yours: **rename the GitHub repo** from `acapellascience/WebMods` to
 `acapellascience/trif` before releasing 0.2.0 (package.json points installs at the new name; the script

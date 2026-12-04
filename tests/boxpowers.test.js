@@ -91,8 +91,8 @@ test('quiet powers (sound, controls, mods, preload, embeds, media) don\'t hold o
   assert.deepEqual(Object.keys(review), ['x.com/keys']);
 });
 
-test('the hold sentences name the site; the menu has 21 powers (twelve, and nine in 0.3)', () => {
-  assert.equal(bp.NAMES.length, 21);
+test('the hold sentences name the site; the menu has 22 powers (twelve, nine in 0.3, and load)', () => {
+  assert.equal(bp.NAMES.length, 22);
   assert.deepEqual(bp.powerNeeds({ site: 'x.com', powers: ['sound'] }), [{ key: 'power:sound', fact: 'can play sounds', power: 'sound', soft: true, lines: [] }]);
   // (quiet: sound, controls, mods, preload, embeds, media; every read and every act as you asks)
   assert.deepEqual(bp.NAMES.filter((n) => bp.MENU[n].soft), ['sound', 'controls', 'mods', 'preload', 'media', 'embeds']);
@@ -138,8 +138,8 @@ test('registration: a boxed mod\'s powers go with its code, from the header the 
   const s = lib.modToUserScript({ id: 'x.com/beeper', matches: ['*://x.com/*'], sandboxed: true, powers: ['sound'], code: '// @powers keys\ntrif.audio();' });
   assert.match(s.js[0].code, /__trifSandbox\.run\("x\.com\/beeper", ".*", \{"powers":\["sound"\],"args":\{\}\}\)/);
   const p = lib.modToUserScript({ id: 'x.com/beeper', matches: ['*://x.com/*'], sandboxed: true, unsandboxed: true, powers: ['sound'], code: 'x' });
-  // (and the page-wide rules, as data: extension/pagewide.js)
-  assert.match(p.js[0].code, /\('page', "x\.com\/beeper", __trifMod, \{"powers":\["sound"\],"args":\{\}\}, \{"actPartners":\{.*\}\); \}\)\(\);/s);
+  // (and the page-wide rules, as data: extension/pagewide.js; then site-data's rule, extension/sitedata.js)
+  assert.match(p.js[0].code, /\('page', "x\.com\/beeper", __trifMod, \{"powers":\["sound"\],"args":\{\}\}, \{"actPartners":\{.*\}, \(function siteDataMismatch\(.*\}\)\); \}\)\(\);/s);
 });
 
 test('search-box: takes the site\'s search address, with {query}, on the mod\'s own site; it\'s in the key, so a new address asks again', () => {

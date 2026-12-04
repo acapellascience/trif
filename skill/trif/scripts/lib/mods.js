@@ -30,6 +30,21 @@ const HEADER_START = /^\s*\/\/\s*==WebMod==\s*$/i;
 const HEADER_END = /^\s*\/\/\s*==\/WebMod==\s*$/i;
 const HEADER_LINE = /^\s*\/\/\s*@([\w-]+)(?:\s+(.*?))?\s*$/;
 
+// A mod's name is the approval card's title, and its @click words sit inside TRIF's own sentence on the card
+// ("It can click these for you: …"): neither may show other words than it holds. So what hides or reorders
+// text is taken out of them (and of the description): the characters a file's name may not have
+// (pathcheck.js UNSAFE_IN_NAME: control characters, line separators, direction marks and overrides, the byte
+// order mark), and the zero-width space, the word joiner and the Arabic letter mark. Not the joiners emoji
+// and some scripts are written with (U+200C, U+200D). Text without any of them comes back as it is, so such
+// a mod's hash (its name and description are in it) stays what it was.
+const HIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
+// (a tab between words reads as a space; `max`: that many characters of it, whole ones)
+const unhidden = (s, max = Infinity) => {
+  const t = String(s ?? '').replace(/\t/g, ' ').replace(HIDDEN_CHARS, '').trim();
+  return t.length > max ? [...t].slice(0, max).join('').trim() : t;
+};
+const NAME_MAX = 120; // characters of a mod's @name (a card's title; no name TRIF ships or makes comes near)
+
 function isIgnoredName(name) {
   return name.startsWith('_') || name.startsWith('.');
 }
@@ -56,11 +71,20 @@ function parseHeader(code) {
     const key = m[1].toLowerCase();
     const value = (m[2] || '').trim();
     switch (key) {
-      case 'name':
-        if (value) out.name = value;
+      case 'name': {
+        const name = unhidden(value, NAME_MAX);
+        if (name) out.name = name;
         break;
+      }
       case 'description':
-        out.description = value;
+        out.description = unhidden(value);
+        break;
+      // `@id <id>`: the mod's stable id (lib/modid.js, docs/PHONE-SYNC.md 2a): the first @id line counts
+      case 'id':
+        if (out.uid === undefined) {
+          out.uid = /^[a-z0-9][a-z0-9-]{7,63}$/.test(value) ? value : null;
+          if (!out.uid) out.warnings.push(`@id should be 8 to 64 lower-case letters, digits and hyphens (got "${value.slice(0, 80)}")`);
+        }
         break;
       case 'match':
         if (value) out.matches.push(value);
@@ -139,7 +163,8 @@ function parseHeader(code) {
 const ALL_SITES = 'all-sites';
 
 function defaultMatches(site) {
-  if (site === ALL_SITES) return ['*://*/*'];
+  // (a phone twin's every-site folder, sites/phone~all-sites/, too: D10)
+  if (site === ALL_SITES || phoneBase(String(site)) === ALL_SITES) return ['*://*/*'];
   // (a phone twin, sites/phone~x.com/: the site's own pages, run only in the phone view: lib/scope.js)
   const host = phoneBase(String(site).toLowerCase()).replace(/:\d+$/, '');
   // `*.<ip>` is not a meaningful (or valid) host pattern, so IPs only get the exact pattern.
@@ -181,6 +206,7 @@ function buildMod({ site, file, code }) {
     risk: header.risk, // {tier, why} or null when the header doesn't say
     source: header.source, // 'webmods' (or 'trif') for the mods TRIF ships, else what the header says, or null
     version: header.version, // the header's @version, or null
+    ...(header.uid ? { uid: header.uid } : {}), // its stable id (@id: lib/modid.js), not part of the hash (the text is)
     ...(header.device ? { device: header.device } : {}), // (informational: where a phone mod is is what counts)
     ...(isPhoneSite(site) ? { phone: true } : {}), // (a phone mod: in a phone twin's folder; runs only in the phone view)
   };
@@ -220,7 +246,7 @@ function buildMod({ site, file, code }) {
     // (what runs is TRIF's code with the checked rules; throws a RulesError for the scanner to report)
     const rules = require('./rules');
     const parsed = rules.parseRules(code);
-    return { mod: { ...meta, rules: true, text: code, code: rules.rulesCode(parsed, meta.id), selectors: rules.selectorsOf(parsed), hash }, warnings: header.warnings };
+    return { mod: { ...meta, rules: true, text: code, code: rules.rulesCode(parsed, meta.id), selectors: rules.selectorsOf(parsed), ...(rules.hidesOnly(parsed) ? { hideOnly: true } : {}), hash }, warnings: header.warnings };
   }
   return { mod: { ...meta, code, hash, ...styled }, warnings: header.warnings };
 }
@@ -324,6 +350,16 @@ function scanMods(modsDir) {
     const { mod, warnings: w } = built;
     for (const warning of w) warnings.push({ id, file, warning });
     mods.push(mod);
+  }
+  // (one id to a folder: two files with the same @id (a copied file), the first by file name keeps it, the others
+  // count as having none until TRIF writes them: docs/PHONE-SYNC.md 2a)
+  const owner = new Map();
+  for (const m of [...mods].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    if (!m.uid) continue;
+    const k = `${m.site}#${m.uid}`;
+    if (!owner.has(k)) { owner.set(k, m.id); continue; }
+    warnings.push({ id: m.id, file: m.file, warning: `the same @id as ${owner.get(k)}: TRIF counts it as having none` });
+    delete m.uid;
   }
   return { mods, problems, warnings };
 }
@@ -435,6 +471,8 @@ function withSame(mods, had) {
   return mods.map((m) => (typeof m.hash === 'string' && had.get(m.id) === m.hash ? { ...m, code: undefined, same: true } : m));
 }
 
+// A mod's file without its header's @name and @id lines (a rule mod's own text, not the code TRIF makes of it).
+const renameBody = (m) => String(typeof m.text === 'string' ? m.text : m.code).split('\n').filter((l) => !/^\s*\/\/\s*@(name|id)(\s|$)/i.test(l)).join('\n');
 /**
  * Mods renamed on disk between two scans: a mod's id is its site folder and file name, so a renamed file
  * is a new id while the old one is gone; the same code in the same site folder is the same mod. Returns
@@ -449,7 +487,10 @@ function findRenames(prev, next) {
   for (const m of next) {
     if (!gone.length) break;
     if (before.has(m.id)) continue;
-    const i = gone.findIndex((g) => g.site === m.site && g.code === m.code);
+    // (the same stable id in the same folder: renamed, its text changed or not: docs/PHONE-SYNC.md 2a)
+    let i = m.uid ? gone.findIndex((g) => g.site === m.site && g.uid === m.uid) : -1;
+    // (else the same code once its @name and @id lines are left out: a rename that gave it its id, an mv)
+    if (i === -1) { const b = renameBody(m); i = gone.findIndex((g) => g.site === m.site && renameBody(g) === b); }
     if (i === -1) continue;
     out.push({ from: gone[i].id, to: m.id });
     gone.splice(i, 1);
@@ -465,6 +506,6 @@ function summarize(mod) {
 
 module.exports = {
   SHIPPED_SOURCES, isShippedSource,
-  RUN_AT, ALL_SITES, parseHeader, defaultMatches, buildMod, listModFiles, readModFile, folderFingerprint, scanMods, LINK_OUTSIDE, BAD_NAME,
+  RUN_AT, ALL_SITES, parseHeader, unhidden, defaultMatches, buildMod, listModFiles, readModFile, folderFingerprint, scanMods, LINK_OUTSIDE, BAD_NAME,
   planMods, planModsMessage, modsParts, withSame, MAX_MOD_BYTES, MAX_MODS_BYTES, summarize, isIgnoredName, sha1, findRenames,
 };

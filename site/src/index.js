@@ -6,20 +6,21 @@
 // extension's side panel files (/demo/ext/…, from the ASSETS binding's ext/: wrangler.toml, stage-assets.js),
 // the demo's scripts and its mods. And the notes (notes.js): /notes/<slug>, Tim's posts from X, with their
 // pictures and videos (/notes/<slug>/<file>, from the ASSETS binding). And /privacy, the privacy policy (from
-// store/PRIVACY.md: build-pages.js). The side panel may be framed by this
+// store/PRIVACY.md: build-pages.js), /support, and /chrome (the Web Store listing: pages.js CHROME_INSTALL). The side panel may be framed by this
 // site only; everything else by nothing.
 //
 // It also answers for webmods.dev, TRIF's address before 0.2.0 (when it was called WebMods), sending
 // everything there to the same path on timsrobot.com: older installs open webmods.dev/report#r=… (a
 // browser keeps the # part across the redirect).
 
-import { PHONE, REPORT, phoneFile, REPORT_JS, WINDOWS, WINDOWS_JS, windowsPage, PRIVACY } from './pages.js';
+import { PHONE, REPORT, phoneFile, REPORT_JS, WINDOWS, WINDOWS_JS, windowsPage, PRIVACY, SUPPORT, CHROME_INSTALL } from './pages.js';
 import { FAVICON_SVG } from './favicon.js';
 import { LIMITS, ReportError, parseReport, parseSignup, reportEmail, signupEmail } from './report.js';
 import { DEMO_FILES, EXTENSION_FILES, homeWith, modScript, pageWith, panelHtml, typeFor } from './demo.js';
 import { IMAGES } from './images.js';
 import { noteHasFile, notePage } from './notes.js';
 import { CLIP, CLIP_JS } from './clip.js';
+import { INSTALL_SH } from './install.js';
 
 const CSP = {
   'default-src': "'none'", 'script-src': "'self'", 'style-src': "'unsafe-inline'", 'connect-src': "'self'", 'img-src': "'self'",
@@ -50,6 +51,13 @@ const FORM_PAGE = { 'Referrer-Policy': 'same-origin' };
 const script = (body) => respond(body, 'text/javascript; charset=utf-8', 200, CACHE);
 const bodyType = (request) => (request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
 const notFound = () => respond('Not found', 'text/plain', 404);
+
+/** /install.sh: the script as release.js wrote it (`text`, or null before a release has one). GET and HEAD. */
+export function installer(request, text) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return respond('Method not allowed', 'text/plain', 405);
+  if (typeof text !== 'string' || !text.startsWith('#!/bin/sh\n')) return notFound();
+  return respond(request.method === 'HEAD' ? null : text, 'text/x-shellscript; charset=utf-8', 200, { 'Cache-Control': 'public, max-age=300' });
+}
 
 /** A side panel file from the extension's folder (ext/ in the ASSETS binding), if the panel uses it. */
 // (no-cache, with the asset's ETag: the browser asks again every time and gets a 304 when nothing changed.
@@ -241,8 +249,9 @@ export default {
     const moved = redirectFor(request.url);
     if (moved) return moved;
     const { pathname, searchParams } = new URL(request.url);
-    // (No /install.sh for now (Tim 11-23): a redirect to the newest release's file would run whatever was uploaded
-    // there. The no-Node installer comes back served from this site, with what it downloads checked.)
+    // The no-Node installer, served from this site's own code (install.js, written by release.js for each
+    // release): never a redirect to a release file, which would run whatever was last uploaded there.
+    if (pathname === '/install.sh') return installer(request, INSTALL_SH);
     if (pathname === '/report' && request.method === 'POST') return receiveReport(request, env);
     if (pathname === '/windows' && request.method === 'POST') return receiveSignup(request, env);
     if (request.method !== 'GET' && request.method !== 'HEAD') return respond('Method not allowed', 'text/plain', 405);
@@ -252,8 +261,11 @@ export default {
     if (pathname === '/windows' || pathname === '/windows/') return html(pageWith(WINDOWS, searchParams.get('mods')), 200, undefined, FORM_PAGE);
     if (pathname === '/windows.js') return script(WINDOWS_JS);
     // The privacy policy (pages.js PRIVACY, from store/PRIVACY.md): what the Chrome Web Store listing and the
-    // phone app's TestFlight page link to.
+    // phone app's TestFlight page link to. /support too, and /chrome, the README's install link (to the listing
+    // once it's public: pages.js CHROME_INSTALL).
     if (pathname === '/privacy' || pathname === '/privacy/') return html(pageWith(PRIVACY, searchParams.get('mods')));
+    if (pathname === '/support' || pathname === '/support/') return html(pageWith(SUPPORT, searchParams.get('mods')));
+    if (pathname === '/chrome' || pathname === '/chrome/') return new Response(null, { status: 302, headers: { Location: CHROME_INSTALL, 'Cache-Control': 'public, max-age=300' } });
     // The phone app's page: the app's link (extension/phoneapp.js; until there is one, a line saying it's coming) and,
     // optional, the harnesses and Tim's mods (site/phone/), each file served as a download for the app to take.
     // /harnesses is the app's own link for its setup line (Harness.swift HarnessWords.setupLink).

@@ -1,0 +1,36 @@
+{
+ "items": [
+  {
+   "guideSubscriptionsSectionRenderer": {
+    "items": [
+     {
+      "guideEntryRenderer": {
+       "formattedTitle": {
+        "simpleText": "Chan A"
+       },
+       "navigationEndpoint": {
+        "browseEndpoint": {
+         "browseId": "UCaaa111",
+         "canonicalBaseUrl": "/@chana"
+        }
+       }
+      }
+     },
+     {
+      "guideEntryRenderer": {
+       "formattedTitle": {
+        "simpleText": "Chan B"
+       },
+       "navigationEndpoint": {
+        "browseEndpoint": {
+         "browseId": "UCbbb222",
+         "canonicalBaseUrl": "/@chanb"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

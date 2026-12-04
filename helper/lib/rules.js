@@ -94,7 +94,7 @@ function checkRules(spec) {
 // space, a url() as `url()`), and each url()'s address as written.
 function cssScan(css) {
   css = String(css);
-  let flat = '';
+  let flat = '', tight = ''; // (tight: the same with comments as nothing at all, which is how CSS reads them between tokens)
   const urls = [];
   const WS = ' \t\n\r\f';
   const stringEnd = (i) => { // (i: the opening quote; the index after the closing one, or -1)
@@ -109,7 +109,7 @@ function cssScan(css) {
   };
   for (let i = 0; i < css.length;) {
     const c = css[i];
-    if (c === '"' || c === "'") { const e = stringEnd(i); if (e === -1) return { error: 'a quoted string that isn\'t closed on its line' }; flat += ' '; i = e; continue; }
+    if (c === '"' || c === "'") { const e = stringEnd(i); if (e === -1) return { error: 'a quoted string that isn\'t closed on its line' }; flat += ' '; tight += ' '; i = e; continue; }
     if (c === '\\') return { error: 'a backslash escape outside a string' };
     if (c === '/' && css[i + 1] === '*') { const e = css.indexOf('*/', i + 2); if (e === -1) return { error: 'an unclosed comment' }; flat += ' '; i = e + 2; continue; }
     if ((c === 'u' || c === 'U') && /^url\($/i.test(css.slice(i, i + 4))) {
@@ -131,20 +131,23 @@ function cssScan(css) {
         j = e;
       }
       urls.push(arg);
-      flat += 'url()';
+      flat += 'url()'; tight += 'url()';
       i = j + 1;
       continue;
     }
-    flat += c;
+    flat += c; tight += c;
     i++;
   }
-  return { flat, urls };
+  return { flat, tight, urls };
 }
 
 // Selectors that read what's typed in a field: the value attribute (React keeps it in step with what's typed,
 // passwords too) and :autofill. Refused in style mods' selectors and CSS as in boxed mods' (sandbox.js
 // READS_FIELDS): nothing a style mod has can carry the answer anywhere, and this keeps it that way.
 const READS_FIELDS = /\[\s*(?:[\w*-]*\|)?value\b|:(?:-webkit-)?autofill\b/i;
+// (asked of the text both ways cssScan gives it: a comment as a space, and as nothing, which is what it is to CSS
+// between two tokens: `[/**/value` is `[value`, `:/**/autofill` is `:autofill`)
+const readsFields = (r) => READS_FIELDS.test(r.flat) || READS_FIELDS.test(r.tight);
 
 /**
  * CSS a rules mod may have: anything that changes how the page looks, but nothing that loads from an
@@ -161,7 +164,7 @@ function checkCss(css) {
   if (/expression\s*\(|-moz-binding|(?<![\w-])(?:-ms-)?behavior\s*:/.test(text)) return 'that property runs code';
   // url(…): only data:
   for (const a of r.urls) if (!/^\s*data:/i.test(a)) return 'url() loads from an address: only data: is allowed in a style mod';
-  if (READS_FIELDS.test(r.flat)) return 'CSS can\'t select by the value attribute or :autofill (it would read what\'s typed in a field)';
+  if (readsFields(r)) return 'CSS can\'t select by the value attribute or :autofill (it would read what\'s typed in a field)';
   return null;
 }
 
@@ -174,7 +177,7 @@ function checkSelector(sel) {
   const bad = /[{};@]/.exec(r.flat);
   if (bad) return `"${bad[0]}" can't be in a selector here`;
   if (r.urls.length) return 'a selector has no url()';
-  if (READS_FIELDS.test(r.flat)) return 'a selector can\'t name the value attribute or :autofill (it would read what\'s typed in a field)';
+  if (readsFields(r)) return 'a selector can\'t name the value attribute or :autofill (it would read what\'s typed in a field)';
   return null;
 }
 
@@ -279,10 +282,31 @@ function rulesCode(spec, id) {
     `(${rulesRuntime.toString()})(${JSON.stringify(spec)}, ${JSON.stringify(String(id || ''))});\n`;
 }
 
+// (a selector list's own items: split at its commas, not those inside (), [] or quotes)
+function topLevelList(list) {
+  const out = [];
+  let depth = 0, quote = '', from = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; continue; }
+    if (c === '\\') i++;
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
+    else if ((c === ')' || c === ']') && depth > 0) depth--;
+    else if (c === ',' && depth === 0) { out.push(list.slice(from, i)); from = i + 1; }
+  }
+  out.push(list.slice(from));
+  return out;
+}
+
 /**
  * What a style mod looks for on the page (extension/modhealth.js: a mod whose selectors stop matching may be
  * broken): its hide and filter selectors, replace's `in`, and the selectors of its CSS rules; not the ones
- * every page has (html, body, :root, *). At most 40.
+ * every page has (html, body, :root, *). At most 40. A rule's selector list is split at its own commas only,
+ * not those inside :is(), :not(), :has() or quotes: split there, `a:is(b, c):not([hidden]) d` became
+ * `a:is(b`, which the browser closes for itself and finds whenever an `a` b is anywhere, hidden or not
+ * (a single-page site's page kept in the page hidden: YouTube's Home grid on /watch), and a piece that's no
+ * selector at all.
  */
 function selectorsOf(rules) {
   const out = new Set();
@@ -292,9 +316,29 @@ function selectorsOf(rules) {
   for (const r of rules.replace || []) if (r.in && r.in !== 'body') add(r.in);
   const css = String(rules.css || '').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const m of css.matchAll(/(?:^|[{};])\s*([^{}@;]+)\{/g)) {
-    for (const sel of m[1].split(',')) { const t = sel.trim(); if (t && !/^(from|to|\d+(\.\d+)?%)$/i.test(t)) add(t.replace(/::?(before|after|placeholder|selection|marker|first-line|first-letter|hover|focus|active|visited|focus-visible|focus-within)\b(\([^)]*\))?/gi, '') || t); }
+    for (const sel of topLevelList(m[1])) { const t = sel.trim(); if (t && !/^(from|to|\d+(\.\d+)?%)$/i.test(t)) add(t.replace(/::?(before|after|placeholder|selection|marker|first-line|first-letter|hover|focus|active|visited|focus-visible|focus-within)\b(\([^)]*\))?/gi, '') || t); }
   }
   return [...out].slice(0, 40);
 }
 
-module.exports = { selectorsOf, parseRules, checkRules, checkCss, checkSelector, checkRegex, cssScan, rulesRuntime, rulesCode, RulesError };
+/**
+ * Whether a style mod only hides things (extension/modhealth.js: such a mod is flagged "may be broken" only
+ * after a much longer absence, as what it hides is often shown only sometimes): a hide list, and CSS rules
+ * (if any) that only set display: none, as the hide list does; no filter (it hides items by what's in them,
+ * which are there whenever the page is), no replace, no other CSS. Not other ways to hide (visibility,
+ * opacity, sizes): those rules restyle as often as they hide.
+ */
+function hidesOnly(rules) {
+  if ((rules.filter || []).length || (rules.replace || []).length) return false;
+  const css = String(rules.css || '').replace(/\/\*[\s\S]*?\*\//g, '');
+  if (/@(?!media\b)/i.test(css)) return false;
+  let blocks = 0;
+  for (const m of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+    blocks += 1;
+    const decls = m[2].split(';').map((d) => d.trim()).filter(Boolean);
+    if (/^\s*@/.test(m[1]) || !decls.length || !decls.every((d) => /^display\s*:\s*none\s*(!\s*important)?$/i.test(d))) return false;
+  }
+  return blocks > 0 || (rules.hide || []).length > 0;
+}
+
+module.exports = { selectorsOf, topLevelList, hidesOnly, parseRules, checkRules, checkCss, checkSelector, checkRegex, cssScan, rulesRuntime, rulesCode, RulesError };

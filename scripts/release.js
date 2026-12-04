@@ -23,15 +23,25 @@
 //                                             the files at (helper/lib/modsfeed.js). Then asks before
 //                                             committing and pushing it on main. An empty feed (nothing
 //                                             changed, or --only of none) withdraws what an earlier one had.
+//   node scripts/release.js refresh-runtime [<node version>] [--dry-run]
+//                                             TRIF's own Node (helper/runtime.json, docs/NO-NODE.md): pins
+//                                             that version (default: the newest of the pinned major line)
+//                                             from nodejs.org's SHASUMS256.txt, every platform's archive and
+//                                             SHA-256. Then commit helper/runtime.json; the next release
+//                                             ships it (setup downloads the new Node beside the old one).
+//                                             --dry-run writes dist/release/runtime/runtime.json instead.
 //
 // A release: checks everything first (clean main branch, a CHANGELOG.md section for the version and no
 // "## Unreleased" one, keys, GitHub login, package.json's repository matching the git remote), bumps the version, refreshes examples/shipped-history.json, runs the tests, builds the
 // Chrome and Firefox extensions and the npm package, has Mozilla sign the Firefox add-on (unlisted),
-// makes the two beta zips, and writes the update feeds: updates/latest.json (+ .sig, signed with the
+// makes the two beta zips and install.sh (scripts/install.sh filled in with the package's URL and SHA-256
+// and the runtime pins: `curl -fsSL https://timsrobot.com/install.sh | sh` installs with no Node; the site
+// serves it from site/src/install.js, never from the release), and writes the update feeds: updates/latest.json (+ .sig, signed with the
 // release key) for the helper, updates/firefox.json for Firefox, and updates/mods.json (+ .sig), the mods
 // feed, empty: the release ships every mod as it is. Then it asks before publishing
 // anything: a commit and tag, a GitHub release with the files, and the feeds (pushed last, once the files
-// they point at exist). The release holds the signed add-on twice: trif-firefox-<version>.xpi for the
+// they point at exist; with them site/src/install.js, once the published package is checked against the
+// script's pin: deploy the site after that to put the new installer live). The release holds the signed add-on twice: trif-firefox-<version>.xpi for the
 // Firefox feed, and trif-firefox.xpi, the name GitHub's releases/latest/download/ link (in the README and
 // setup's next steps) needs to always get the newest.
 //
@@ -293,6 +303,28 @@ function modsFeedEntries({ root = ROOT, commit, since, minTrif, only = null, lis
   return { mods, problems, notes };
 }
 
+/**
+ * What the feed would sign of each mod (`ids`) beyond the release's: the commits since `since` (the last
+ * release's tag) that touched its file, each with its author, and the size of the change. Lines to print
+ * before the confirmation: a change someone else merged meanwhile is signed with the one meant, and the id,
+ * version and size alone don't show it.
+ */
+function modsFeedChanges({ root = ROOT, commit, since, ids }) {
+  const git = (args) => {
+    try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); } catch { return ''; }
+  };
+  const out = [];
+  for (const id of ids) {
+    const file = `examples/sites/${id}.js`;
+    const log = git(['log', '--format=%h %an %s', `${since}..${commit}`, '--', file]).split('\n').filter(Boolean);
+    const stat = git(['diff', '--shortstat', since, commit, '--', file]);
+    out.push(`  ${id}: ${log.length} commit${log.length === 1 ? '' : 's'} since ${since}${stat ? ` (${stat.replace(/^1 file changed, /, '')})` : ''}`);
+    for (const l of log) out.push(`    ${l}`);
+    if (!log.length) out.push('    (no commit found for it: look at the diff before signing)');
+  }
+  return out;
+}
+
 /** updates/mods.json signed again at `now`, the same mods (refresh-feed). Returns {feed, sig}. */
 function refreshModsFeed(bytes, sig, { pub, priv, now = new Date() }) {
   let f;
@@ -414,6 +446,8 @@ async function modsFeedCommand({ dryRun, only, minTrif }) {
   console.log(`\n${path.relative(ROOT, feedPath)}: ${ids.length ? `${ids.length} mod${ids.length === 1 ? '' : 's'} newer than TRIF ${pkg.version}'s` : `no mods (installs drop what an earlier feed had)`}, at ${commit.slice(0, 7)}:`);
   for (const id of ids) console.log(`  ${id}  version ${entries.mods[id].version}, ${entries.mods[id].size} bytes, for TRIF ${entries.mods[id].minTrif} and later`);
   console.log(`Signed for ${signed}; installs accept it until ${feedStaleOn(signed)}.`);
+  // (what each of them is, beyond the release's: every commit that touched it, and by whom)
+  if (ids.length) console.log(`\nWhat this signs, since ${since}:\n${modsFeedChanges({ commit, since, ids }).join('\n')}`);
   if (dryRun) { console.log('Dry run: updates/ unchanged.'); return; }
 
   const answer = await ask(`Publish the mods feed (${ids.length} mod${ids.length === 1 ? '' : 's'}) to github.com/${repo}, main? Installs pick it up within a day. Type "mods" to confirm: `);
@@ -447,6 +481,137 @@ function webExtEnv(env = process.env) {
   const out = { ...env };
   for (const k of Object.keys(out)) if (/^WEB_EXT_API_/i.test(k)) delete out[k];
   return out;
+}
+
+// TRIF's own Node (helper/runtime.json, helper/lib/runtime.js).
+const RUNTIME_FILE = path.join(ROOT, 'helper', 'runtime.json');
+const NODE_DIST = 'https://nodejs.org/dist/';
+// nodejs.org's names for the platforms TRIF runs on, and the archives kept for each (first = preferred).
+const RUNTIME_PLATFORMS = {
+  'darwin-arm64': ['tar.xz', 'tar.gz'], 'darwin-x64': ['tar.xz', 'tar.gz'],
+  'linux-x64': ['tar.xz', 'tar.gz'], 'linux-arm64': ['tar.xz', 'tar.gz'],
+  'win-x64': ['zip'], 'win-arm64': ['zip'],
+};
+
+/** runtime.json for Node `version` (24.22.3) from that release's SHASUMS256.txt. Throws when a platform's archive is missing. */
+function runtimePins(version, shasums, { dist = NODE_DIST } = {}) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`"${version}" isn't a Node version like 24.22.3`);
+  const sums = new Map();
+  for (const line of String(shasums).split('\n')) {
+    const m = line.trim().match(/^([0-9a-f]{64})\s+\*?(\S+)$/);
+    if (m) sums.set(m[2], m[1]);
+  }
+  const base = `${dist}v${version}/`;
+  const archives = {};
+  for (const [key, exts] of Object.entries(RUNTIME_PLATFORMS)) {
+    archives[key] = exts.map((ext) => {
+      const file = `node-v${version}-${key}.${ext}`;
+      if (!sums.has(file)) throw new Error(`SHASUMS256.txt for Node ${version} has no ${file}`);
+      return { file, sha256: sums.get(file) };
+    });
+  }
+  return {
+    _: `TRIF's own Node (lib/runtime.js). Pins from ${base}SHASUMS256.txt; refreshed by release.js, never by hand.`,
+    version, base, archives,
+  };
+}
+
+/** What's wrong with runtime pins for a release (a platform or checksum missing), or null. */
+function runtimePinsProblem(pins) {
+  if (!pins || !/^\d+\.\d+\.\d+$/.test(pins.version || '') || !/^https:\/\//.test(pins.base || '')) return 'helper/runtime.json has no version or https base';
+  for (const key of Object.keys(RUNTIME_PLATFORMS)) {
+    const list = pins.archives && pins.archives[key];
+    if (!Array.isArray(list) || !list.length) return `helper/runtime.json has no archive for ${key}`;
+    for (const a of list) if (!/^[0-9a-f]{64}$/.test(a.sha256 || '') || !/^node-v[\w.-]+$/.test(a.file || '')) return `helper/runtime.json's ${key} entry ${a.file || '?'} isn't a file and SHA-256`;
+  }
+  return null;
+}
+
+/**
+ * install.sh for a release: the template (scripts/install.sh) with the package's URL and SHA-256 and the
+ * runtime pins (its unix platforms) written in. Throws on a value that can't go in the script as is.
+ */
+function installScript(template, { version, packageUrl, packageSha256, pins, nodeDist = NODE_DIST }) {
+  const problem = runtimePinsProblem(pins);
+  if (problem) throw new Error(problem);
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`bad version ${version}`);
+  if (!/^https:\/\/[\w.-]+\/[\w./%+-]+$/.test(packageUrl)) throw new Error(`install.sh: the package URL ${packageUrl} isn't a plain https URL`);
+  // (the runtime from nodejs.org's own release folder for the pinned version, as refresh-runtime pinned it)
+  if (pins.base !== `${nodeDist}v${pins.version}/`) throw new Error(`install.sh: the runtime's base ${pins.base} isn't ${nodeDist}v${pins.version}/`);
+  if (!/^[0-9a-f]{64}$/.test(packageSha256)) throw new Error('install.sh: the package SHA-256 is not 64 hex digits');
+  const rows = Object.entries(pins.archives).filter(([key]) => !key.startsWith('win-'))
+    .flatMap(([key, list]) => list.filter((a) => /\.tar\.(xz|gz)$/.test(a.file)).map((a) => `${key} ${a.file} ${a.sha256}`));
+  const values = { VERSION: version, PACKAGE_URL: packageUrl, PACKAGE_SHA256: packageSha256, NODE_VERSION: pins.version, NODE_BASE: pins.base, NODE_ARCHIVES: rows.join('\n') };
+  const out = template.replace(/@@([A-Z0-9_]+)@@/g, (m, name) => {
+    if (!(name in values)) throw new Error(`install.sh template: unknown ${m}`);
+    return values[name];
+  });
+  return out;
+}
+
+/**
+ * site/src/install.js for a release: `script` (installScript's) as the module timsrobot.com/install.sh serves
+ * (site/src/index.js installer). Throws on a script with a placeholder left or without its pins.
+ */
+function installModule(script, version) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`bad version ${version}`);
+  if (!String(script).startsWith('#!/bin/sh\n') || /@@[A-Z0-9_]+@@/.test(script)) throw new Error('install.js: the script isn\'t a filled-in install.sh');
+  if (!/^PACKAGE_SHA256='[0-9a-f]{64}'$/m.test(script)) throw new Error('install.js: the script has no pinned package SHA-256');
+  return [
+    `// Made by scripts/release.js (installModule) for TRIF ${version}, from scripts/install.sh: don't edit here.`,
+    '// timsrobot.com/install.sh serves it (site/src/index.js). Its package and TRIF\'s own Node are pinned by SHA-256 in',
+    '// the script, which checks both before it runs anything; it changes only with a commit and a deploy of the site.',
+    `export const INSTALL_VERSION = ${JSON.stringify(version)};`,
+    `export const INSTALL_SH = ${JSON.stringify(script)};`,
+    '',
+  ].join('\n');
+}
+const INSTALL_MODULE = path.join(ROOT, 'site', 'src', 'install.js');
+
+/**
+ * Whether the package as published (`url`) is the very file install.sh pins (`sha256`): a few tries, since a
+ * new release's download can take a moment to appear. Throws when it isn't, or can't be fetched.
+ */
+async function checkPublished(url, expected, { fetch = require('../helper/lib/update').fetchUrl, tries = 5, wait = 5000 } = {}) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const got = crypto.createHash('sha256').update(await fetch(url, { maxBytes: 60 * 1024 * 1024, timeoutMs: 120000 })).digest('hex');
+      if (got !== expected) throw Object.assign(new Error(`${url} is ${got}, not the ${expected} install.sh pins`), { final: true });
+      return;
+    } catch (e) {
+      if (e.final) throw e;
+      last = e;
+      if (i + 1 < tries) await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+  throw new Error(`couldn't fetch ${url} to check it: ${last && last.message}`);
+}
+
+/** The newest Node release of `major` in nodejs.org's index.json. */
+function newestNode(index, major) {
+  const vs = (Array.isArray(index) ? index : []).map((r) => String(r.version || '').replace(/^v/, ''))
+    .filter((v) => /^\d+\.\d+\.\d+$/.test(v) && v.split('.')[0] === String(major));
+  return vs.sort((a, b) => compareVersions(b, a))[0] || null;
+}
+
+async function refreshRuntimeCommand({ dryRun, version = null, dist = process.env.TRIF_NODE_DIST || NODE_DIST, fetch = require('../helper/lib/update').fetchUrl, runtimeFile = RUNTIME_FILE, outDir = path.join(DIST, 'release', 'runtime') }) {
+  const current = readJson(runtimeFile);
+  if (!version) {
+    const major = current.version.split('.')[0];
+    version = newestNode(JSON.parse(String(await fetch(`${dist}index.json`, { maxBytes: 8 * 1024 * 1024, timeoutMs: 60000 }))), major);
+    if (!version) fail(`${dist}index.json lists no Node ${major} release`);
+  }
+  const shasums = await fetch(`${dist}v${version}/SHASUMS256.txt`, { maxBytes: 1024 * 1024, timeoutMs: 60000 });
+  // (SHASUMS256.txt.sig, beside it, is GPG-signed by Node's releasers; not checked here: HTTPS to nodejs.org.)
+  const pins = runtimePins(version, shasums, { dist });
+  const text = JSON.stringify(pins, null, 2) + '\n';
+  const file = dryRun ? path.join(outDir, 'runtime.json') : runtimeFile;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  console.log(current.version === version ? `Node ${version} is already the pinned one; pins rewritten from its SHASUMS256.txt` : `Node ${current.version} → ${version}`);
+  console.log(dryRun ? `Dry run: wrote ${path.relative(ROOT, file)}; helper/runtime.json unchanged.` : 'Wrote helper/runtime.json: run the tests, then commit it.');
+  return { file, pins };
 }
 
 function ask(question) {
@@ -485,6 +650,12 @@ function preflight(version, { dryRun }) {
     try { keyOk = crypto.verify(null, probe, pub, crypto.sign(null, probe, priv)); } catch { keyOk = false; }
     if (!keyOk) problems.push(`the keychain's ${KEY_SERVICE} doesn't match helper/lib/release-key.js`);
   }
+  // The Public Suffix List (what a site is: helper/lib/psl-data.js) goes out fresh with each release.
+  const psl = require('./psl');
+  for (const p of psl.problems()) problems.push(p);
+  let pslAge = null;
+  try { pslAge = psl.ageDays(); } catch { /* (unreadable: psl.problems said so) */ }
+  if (pslAge !== null && pslAge > psl.MAX_AGE_DAYS) problems.push(`the Public Suffix List in TRIF was taken ${pslAge} days ago: run node scripts/psl.js and commit what it writes (a release takes one no older than ${psl.MAX_AGE_DAYS} days)`);
   if (sh('git', ['status', '--porcelain'])) problems.push('the working tree has uncommitted changes');
   // main, or release-<version>: a release cut from an earlier commit than main (0.2.5: 0.2.4 plus a few
   // changes, while main moved on). Installs read the feeds from main, so on a release branch they go live
@@ -492,6 +663,8 @@ function preflight(version, { dryRun }) {
   const branch = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
   if (branch !== 'main' && branch !== `release-${version}`) problems.push(`not on the main branch (or release-${version})`);
   if (spawnSync('gh', ['auth', 'status'], { encoding: 'utf8' }).status !== 0) problems.push("gh isn't logged in (gh auth login)");
+  const pinsProblem = runtimePinsProblem(readJson(RUNTIME_FILE));
+  if (pinsProblem) problems.push(`${pinsProblem} (node scripts/release.js refresh-runtime)`);
   for (const s of [AMO_ISSUER, AMO_SECRET]) if (!keychain(s)) problems.push(`the keychain has no ${s} (or ${LEGACY_SERVICES[s]})`);
   if (problems.length && !dryRun) fail(`not ready:\n  - ${problems.join('\n  - ')}`);
   for (const p of problems) console.warn(`release (dry run, would stop a real release): ${p}`);
@@ -504,7 +677,8 @@ function preflight(version, { dryRun }) {
 /**
  * The files to attach to the GitHub release. With a signed add-on (`xpi`), that's it and a copy named
  * FIREFOX_XPI, made here in `out`: every release has one by that name, so
- * releases/latest/download/trif-firefox.xpi is a link to the newest add-on that never changes.
+ * releases/latest/download/trif-firefox.xpi is a link to the newest add-on that never changes. Never install.sh:
+ * the site serves it (site/src/install.js), so a file uploaded to a release can't change what it runs.
  */
 function releaseAssets(out, { tgz, chromeZip, xpi, zips }) {
   const latestXpi = xpi && path.join(out, FIREFOX_XPI);
@@ -663,6 +837,16 @@ async function release(version, { dryRun, skipTests }) {
     writeJson(ffPath, firefoxFeed(existing, { id: require('../helper/lib/paths').FIREFOX_EXTENSION_ID, version, url: `${base}/trif-firefox-${version}.xpi`, sha256: sha256(xpi) }));
   }
 
+  // install.sh: installs this release with no Node (TRIF's own, pinned in helper/runtime.json). Not a release
+  // file: site/src/install.js, written below once the published package is checked (here, a copy to read).
+  const installSh = path.join(out, 'install.sh');
+  const installText = installScript(fs.readFileSync(path.join(src, 'scripts', 'install.sh'), 'utf8'), {
+    version, packageUrl: `${base}/${tgzName}`, packageSha256: sha256(tgz), pins: readJson(path.join(src, 'helper', 'runtime.json')),
+  });
+  fs.writeFileSync(installSh, installText, { mode: 0o755 });
+  const installJs = installModule(installText, version);
+  fs.writeFileSync(path.join(out, 'install.js'), installJs);
+
   const assets = releaseAssets(out, { tgz, chromeZip: path.join(out, `trif-chrome-${version}.zip`), xpi, zips });
   console.log(`\nReady in ${path.relative(ROOT, out)}:`);
   for (const a of assets) console.log(`  ${path.basename(a)}`);
@@ -694,10 +878,19 @@ async function release(version, { dryRun, skipTests }) {
   const notesFile = path.join(out, 'notes.md');
   fs.writeFileSync(notesFile, notes + '\n');
   execFileSync('gh', ['release', 'create', `v${version}`, ...assets, '--repo', repo, '--title', `TRIF ${version}`, '--notes-file', notesFile], { cwd: ROOT, stdio: 'inherit' });
+  // The installer: the package as GitHub serves it must be the one install.sh pins, or nothing changes on the
+  // site (the release stays; the feeds below still check every download themselves).
+  let installer = true;
+  try { await checkPublished(`${base}/${tgzName}`, sha256(tgz)); } catch (e) {
+    installer = false;
+    console.error(`\nThe published package doesn't check out, so site/src/install.js is left as it was: ${e.message}`);
+  }
+  if (installer) fs.writeFileSync(INSTALL_MODULE, installJs);
   // The feeds go live last: by now the files they point at exist.
-  sh('git', ['add', 'updates']);
-  sh('git', ['commit', '-m', `Update feeds for ${version}`]);
+  sh('git', ['add', 'updates', ...(installer ? [INSTALL_MODULE] : [])]);
+  sh('git', ['commit', '-m', installer ? `Update feeds and the installer for ${version}` : `Update feeds for ${version}`]);
   sh('git', ['push', 'origin', branch], { stdio: 'inherit' });
+  if (installer) console.log(`\nThe installer for ${version} is in site/src/install.js. It goes live when the site is deployed from this commit (cd site && npx wrangler deploy); until then timsrobot.com/install.sh installs the release it had.`);
   if (branch !== 'main') {
     console.log(`\nReleased TRIF ${version} from ${branch}. The feeds are committed there: installs see the update once ${branch} is merged into main and main is pushed.`);
     return;
@@ -711,10 +904,14 @@ if (require.main === module) {
   const args = process.argv.slice(2);
   const flags = new Set(args.filter((a) => a.startsWith('--')));
   const [cmd] = args.filter((a) => !a.startsWith('--'));
-  if (!cmd) fail('usage: node scripts/release.js keygen | refresh-feed [--dry-run] | mods-feed [--dry-run] [--only <id,id>] [--min-trif <version>] | <version> [--dry-run] [--skip-tests]');
+  if (!cmd) fail('usage: node scripts/release.js keygen | refresh-feed [--dry-run] | refresh-runtime [<node version>] [--dry-run] | mods-feed [--dry-run] [--only <id,id>] [--min-trif <version>] | <version> [--dry-run] [--skip-tests]');
   const value = (flag) => { const i = args.indexOf(flag); return i === -1 ? null : args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : fail(`${flag} needs a value`); };
   if (cmd === 'keygen') keygen(flags.has('--force'));
   else if (cmd === 'refresh-feed') refreshFeedCommand({ dryRun: flags.has('--dry-run') });
+  else if (cmd === 'refresh-runtime') {
+    const version = args.filter((a) => !a.startsWith('--'))[1] || null;
+    refreshRuntimeCommand({ dryRun: flags.has('--dry-run'), version }).catch((e) => fail(e.stack || e.message));
+  }
   else if (cmd === 'mods-feed') {
     const only = value('--only');
     modsFeedCommand({ dryRun: flags.has('--dry-run'), only: only ? only.split(',').map((x) => x.trim()).filter(Boolean) : null, minTrif: value('--min-trif') }).catch((e) => fail(e.stack || e.message));
@@ -722,4 +919,4 @@ if (require.main === module) {
   else release(cmd, { dryRun: flags.has('--dry-run'), skipTests: flags.has('--skip-tests') }).catch((e) => fail(e.stack || e.message));
 }
 
-module.exports = { modsFeedBytes, modsFeedEntries, refreshModsFeed, AMO_ISSUER, AMO_SECRET, keychain, keychainItem, keychainWriteInput, saveKeychainItem, refreshFeed, feedStaleOn, webExtSignArgs, webExtEnv, WEB_EXT_CONFIG, changelogSection, unreleasedSection, changelogSummary, unwrapMarkdown, summaryProblem, panelNotes, remoteRepo, repoMismatch, latestFeed, signBytes, firefoxFeed, bump, xpiMatches, releaseAssets };
+module.exports = { runtimePins, runtimePinsProblem, installScript, installModule, checkPublished, INSTALL_MODULE, newestNode, refreshRuntimeCommand, RUNTIME_PLATFORMS, modsFeedBytes, modsFeedEntries, modsFeedChanges, refreshModsFeed, AMO_ISSUER, AMO_SECRET, keychain, keychainItem, keychainWriteInput, saveKeychainItem, refreshFeed, feedStaleOn, webExtSignArgs, webExtEnv, WEB_EXT_CONFIG, changelogSection, unreleasedSection, changelogSummary, unwrapMarkdown, summaryProblem, panelNotes, remoteRepo, repoMismatch, latestFeed, signBytes, firefoxFeed, bump, xpiMatches, releaseAssets };

@@ -16,11 +16,57 @@ A side-panel run works for the site the panel was opened on. Its `trif` commands
 tabs, its shell runs in an OS sandbox with no network and no writes outside that site's mods folder, and
 it can't change TRIF's own files (PROTOCOL.md "Run scope", "Agent sandboxes").
 
+### What a site is (the Public Suffix List, November 2026)
+
+A site is a public suffix and one more label: `bbc.co.uk` under `co.uk`, `tim.github.io` under `github.io`.
+Which names are public suffixes comes from Mozilla's Public Suffix List (publicsuffix.org), its ICANN and
+PRIVATE sections, shipped inside TRIF: `helper/lib/psl-data.js` and `extension/psl-data.js` hold the same
+tree (about 85 KB each, under the list's own licence, MPL 2.0, which the files say at the top), and one
+lookup reads it (`helper/lib/psl.js`; the extension's `psl.js` is that file as an ES module). `scopeFor` in
+`helper/lib/scope.js` and in `extension/lib.js` is the list's answer. Before, TRIF knew 23 country endings
+and 18 shared hosts and took the last two labels otherwise: `allegro.com.pl` was the site `com.pl`, and two
+shops on `myshopify.com` were one site.
+
+- **Two neighbours on a shared host are two sites.** `tim.github.io` and `other.github.io` each have their own
+  switch, their own access from the browser (`siteOrigins`), their own mods folder and chats, and a run on one
+  can't reach the other's tabs, write its folder, or write a mod for it without a hold. Turning TRIF on for
+  one doesn't turn it on for the other, and an every-site mod runs only where TRIF is on.
+- **A public suffix's own page is a site by itself**, with no subdomains of its own: with TRIF on at
+  `github.io`, the browser is asked for `*://github.io/*` and nothing under it, and a mod's `*.github.io`
+  runs on that page and on the sites under it that are on, nowhere else (`limitToSites`).
+- **The agent's level** for a site ("Always on this site") isn't inherited across a public suffix: the choice
+  for `substack.com`'s own page isn't one for `writer.substack.com` (`agentLevel`).
+- **TRIF's own additions**: six shared hosts the list doesn't have, kept by hand in `psl.js`
+  (`OWN_SUFFIXES`: atlassian.net, glitch.me, neocities.org, substack.com, tumblr.com, wordpress.com). The
+  first five were split before TRIF had the list. Others the list lacks (sharepoint.com, zendesk.com,
+  slack.com, my.salesforce.com) are still one site each until someone adds them there.
+- **A public suffix inside a site** (`cdn.bubble.io` under `bubble.io`, `s3.amazonaws.com` under
+  `amazonaws.com`: 166 sites have one): the names under it are other people's sites. `inSite` says so for a
+  run's pages; a mod's `*.bubble.io` counts as reaching outside the site and is held (`patternInScope`); and
+  where the site is on, those names are excluded from every pattern that would cover them
+  (`suffixExcludes`). One case patterns can't express: with TRIF on for the site and for a site under
+  that suffix too, a mod that runs on both also reaches the suffix's other names.
+- **As before the list**: an address, `localhost`, a single label, and an ending nobody registered
+  (`nas.local`) are read as they were.
+- **The list is as old as the install.** TRIF never fetches it at run time. `node scripts/psl.js` takes a
+  new one from publicsuffix.org and writes the files; `scripts/release.js` stops a release whose list was
+  taken more than 14 days before. A shared host added to the list after an install is one site there until
+  the next update.
+- **Not done: moving an install over.** Where the old rule had one site and the list has several (TRIF on
+  for `com.pl`, or for `atlassian.net`), TRIF reads as off on each of them after the update until it's turned
+  on there again, and the old folder (`sites/atlassian.net/`) stays under its old name: its mods run where
+  TRIF is on and their patterns match, and a chat on `acme.atlassian.net` can't edit them. Names past ASCII
+  are looked up in their `xn--` form, which is what a URL's host is; a mod folder named in another script
+  isn't converted. The website's frozen demo panel (`site/demo/panel/`) keeps the old rule: it has no
+  sites of its own.
+
 ## Sensitive sites (0.3)
 
 Email, banking and payments, crypto exchanges, password managers, chats with people and with other AIs,
-files in the cloud (Google Docs and Drive, Dropbox, Box, OneDrive, SharePoint) and government accounts: tax
-notices and assessments, benefits, the sign-in services in front of them. These sites (the sensitive list,
+files in the cloud (Google Docs and Drive, Dropbox, Box, OneDrive, SharePoint), government accounts (tax
+notices and assessments, benefits, the sign-in services in front of them), and, since 23 November (Tim), the big accounts' own sign-in and account pages (accounts.google.com, myaccount.google.com,
+login.microsoftonline.com, login.live.com, account.microsoft.com, appleid.apple.com, account.apple.com) and
+github.com: a password and its recovery, keys and tokens. These sites (the sensitive list,
 extension/agentsites.js, which the user can edit in Settings) get three more walls:
 
 - **The agent never sees the page.** "Agent on this site" starts at Off there: no reading, screenshots or
@@ -75,6 +121,16 @@ page once more.
   document doesn't have it.
 - A document restored from the back/forward cache brings its code back: its marker locks the tab again
   and reloads the page.
+- TRIF itself reloading (an update the helper installed, right after a run) doesn't unlock the tab (Tim, 23
+  November). The browser empties `storage.session`, where the locks' records are, while
+  the page with the agent's code stays; Chrome keeps the session rules, and TRIF's start would remove them
+  as rules no lock owns. The records are also kept in `storage.local` and taken up again at start: where their
+  rules are still there (session rules don't outlive the browser, so the tab ids are still these tabs), or
+  where the tab still shows the same document (its marker, or the browser's own id for the document: Chrome
+  gives one). In a browser that tells neither (Firefox names no document), a lock is taken up only for the
+  reload TRIF itself asked for within the last two minutes, with the tab still on the site: locked the careful
+  way round. A tab that went to a new page meanwhile is unlocked as usual; after a browser restart nothing is
+  taken up. Not covered: a reload nobody announced in a browser that names no document (about:debugging).
 - Tabs a locked tab opens are locked while it is.
 - **The whole site, completely, while one of its tabs is locked** (TL-2, TL-4, TL-5; Tim, 2026-11-13: the
   lock is only for code that needs more than the box, so it can be the whole site):
@@ -91,7 +147,7 @@ page once more.
     moments before a new tab of the site has rules of its own, and a window of another site the code finds
     by name: the site can only send it to the site.
   The user's own new tabs (typed addresses, bookmarks) have no initiator and load as usual, wherever they
-  go. The other tabs unlock when the last tab the agent ran code in unlocks. Several tabs with agent code:
+  go. The other tabs unlock when the last tab the agent ran code in, or that such a tab opened, unlocks. Several tabs with agent code:
   each unlocks on its own new page, and the site stays locked until all of them have. A tab of the site that
   goes to another site is let go (a typed address in it is blocked, as in the agent's tab, and the browser's
   blocked page has nothing of the site's: a reload then loads it). Cost: while the lock lasts, the user can't
@@ -187,8 +243,10 @@ allowlisted things: no `click`, `dispatchEvent`, `submit`, `innerHTML`, `on*`, `
 `iframe` or `form`. The rule each guard and power is argued against: *a boxed mod may only name things that
 are its own, or copy addresses the page already has* (its ids and classes start `trif-box-`, so the page's
 frameworks find nothing to act on). Typed text, keys pressed in fields and the page's canvases aren't
-read. The 21 powers are narrowed exceptions (`click` only the header's selectors, `write-drafts` refusing
-text that adds an address, `site-data` only removing or reordering what the site sent…); every pair and
+read. The 22 powers are narrowed exceptions (`click` only the header's selectors, `write-drafts` refusing
+text that adds an address, `site-data` only removing or reordering what the site sent, `load` only GETs,
+without cookies, of the header's addresses, built again by TRIF's background from the header and values the
+server sent back, so nothing the mod reads goes into one as text: extension/loadpower.js…); every pair and
 triple has a warning or a reason it adds nothing (helper/lib/combinations.js), and the sandbox refuses an
 act while another boxed mod's power on the page would make a warned pair the user didn't approve
 (`partnersOk`, `soundOk`): two mods can't split a dangerous pair between them. The agent's own `trif run`
@@ -442,12 +500,16 @@ own), and say no before looking the mod up; delete and restore now say no first 
 own site's mods alone, and `ping` tells it of its own mods and of itself. The side panel and the user's
 terminal are as before. tests/run-scope-reads.test.js.
 
-**What this doesn't change.** A run can still read the other sites' mod files: its working copy holds them
-(every file but their `files/`, read-only: docs/STAGING.md), `trif mods` lists them from there, and the
-extension's `status` (`trif status`) lists every mod's id, whether it's on, and the sites TRIF is on for.
-That's how runs were designed (an agent looks at the mods its change will meet), not something the mailbox
-let through; whether a run should see other sites' mods at all, a sensitive site's above all, is a decision
-of its own.
+**Other sites' mods (11-20).** A run can still read the other sites' mod files: its working copy holds them
+(every file but their `files/`, read-only: docs/STAGING.md), and `trif mods` lists them from there. That's
+how runs are designed (an agent looks at the mods its change will meet). But it's the user's choice per site,
+"Chats on other sites can read this site's mods": on by default, **off by default for a sensitive site**
+(TRIF's list or the user's, each sensitive host a site of its own). A site that's off isn't in another site's
+run at all: not in its copy, denied where it is in the workspace (its folder, history and trash, and the
+state files that name every site's mods), and taken out of the extension's `status` as the run gets it
+(helper/lib/visibility.js; docs/STAGING.md "Other sites' mods"). A run keeps what it needs for its own site:
+its folders, its phone twin, the site it's part of (google.com's mods for a run on mail.google.com), and
+all-sites/. tests/mod-visibility.test.js, tests/run-sandbox.test.js.
 
 ## The mods feed (0.3.2)
 
@@ -498,6 +560,114 @@ real risk, and why it stays in the keychain.) What the mods feed adds is a small
 a mod's fix doesn't wait for a release; the holds keep that step from widening what a mod does without the
 user's OK. As with the TRIF feed, a replay inside the 8 weeks still passes, but it can only offer a version
 the user already passed.
+
+
+**A feed that stops coming** (Tim's words of 23 November for what the panel says). A
+feed that stops coming is not taken as "up to date". TRIF remembers when a feed last verified on this install.
+After that, a feed that is missing (a 404), unsigned, too old or unreachable is a failed check: the update
+already offered stays offered, a fix the mods feed brought stays, and Settings says why the check failed. Once
+checks have failed for eight weeks since the last verified feed, Settings says "No update feed seen since
+{date}, so TRIF can't tell if there's an update." An install that has never seen a feed (a fork, nothing
+released yet) stays quiet. A feed whose signed time is more than five minutes ahead of this computer's clock is
+refused, for TRIF's feed and the mods feed, with "The update feed is dated in the future, so TRIF didn't use
+it.": a feed signed with a slipped clock would otherwise never expire. (A computer whose own clock is far behind
+refuses every feed that way until its clock is right; the sentence is what it shows.)
+
+## The phone link (branch `phone-link`, not released)
+
+The first network door into the helper: a paired iPhone on the same Wi-Fi can ask this computer's agent for
+a phone mod. docs/PHONE-LINK.md section 2 has the rules, and anything that would weaken one stops for Tim's
+decision. In short:
+
+- **Off until the user turns it on** in the side panel's Settings, and nothing listens until a phone is
+  paired or a pairing window is open. The panel's commands for it are the panel page's alone (not the
+  socket, not a run).
+- **Only the paired keys.** Noise IK: the phone's first message is encrypted to the computer's key, which
+  the phone has from the QR code alone. A connection that isn't a paired phone's (or, during the 5-minute
+  window, doesn't carry its one-time secret) is closed without a byte sent back. A removed phone is a
+  stranger again.
+- **A request can only start a run, and the run is fenced as a side-panel run is**, more tightly: its site
+  is the page's phone twin, made by the helper from the page's address; only that twin's files are copied
+  to the mods folder; it has no tab, so no page command of its reaches the extension; and it never goes on
+  without TRIF's sandbox, even where the user allowed that for the panel's chats.
+- **What the phone sends is a website's content**: the page copy and the screenshot are files of the run
+  and data, deleted when it ends, never kept with its result.
+- **Approval stays on the phone.** No message approves a mod, changes a setting, pairs a phone or reads a
+  desktop mod. The copy in the computer's phone twin is held or not by the computer's own rules.
+- **Phone sync** (docs/PHONE-SYNC.md, rules 3 and 5 as Tim confirmed them on 2026-11-17): a paired phone may
+  read and write the mod files of the phone twins, `sites/phone~*/`, and nothing else. It names a mod by its
+  id, which the helper turns into a path itself after its checks; no message names a folder or a path. What
+  arrives is checked like an import (UTF-8, no NUL, a header the reader takes, 1 MB a mod, 500 mods, 16 MB in
+  all), written through a temporary file into a real folder (never a link), and held by held.js as any
+  change from outside: one that can send, act or load from elsewhere waits for the user's OK on the computer,
+  its hold naming the phone; a style mod runs at once. A replaced file goes to history first, a deleted one
+  to the trash; nothing is hard-deleted. Each phone's base is in the private folder, deleted with the phone.
+  Desktop mods don't sync, nor Pause all or a site's tier switches. A phone twin mod's own on/off switch does,
+  since 11-18 (PHONE-SYNC.md 4b, D12): the later change wins, for a sensitive site's twin too, so a paired phone
+  can switch such a mod on here; a hold isn't a switch and stays this computer's. Settings has a switch that
+  turns syncing off (`off` to every `sync.*`, nothing read or written).
+
+**What a phone's sync can add, and its hints** (23 November). The phone twins hold 500
+mod files at the most: a `sync.put` that would make one more is refused (`too-big`), and so is the copy a
+conflict keeps beside a mod. What syncs leave behind is capped too: 5,000 entries and 160 MB in history (the
+entries a sync made) and the twins' trash together, within the 30 days each is kept; a write past either is
+refused until enough of it is old. Deletes are never refused, and nothing is hard-deleted. Both are counted on
+the disk at each write, for all paired phones together (one "you"). A phone's approval hints
+(`synced-allowed.json`, behind a hold's "You allowed this on …", whose words stay as they are) last only while
+that phone is paired: they go when it is removed, when the computer's key changes, and, for any row no paired
+phone stands behind, when the sync starts. The listener binds every interface while the link is on and a phone
+is paired or a code is showing: on a café's Wi-Fi or a VPN the port is open there too, a stranger gets a
+connection closed with no byte sent back, and the Settings switch closes it.
+
+### Paired devices are one "you" (Tim, 2026-11-22)
+
+A phone the person paired and the computer it's paired with are one trust domain. What sync carries from one
+to the other, a mod's text and its switches, is taken as the person's own, as it would be if they had typed
+it on the device it arrives on. The reason: whoever could abuse the link already holds what it leads to. A
+hijacked agent, a hostile mod or malware on the computer already has every site the person is signed in to
+there; reaching the phone gives it, for the most part, the same sites a second time. Tim: "a malicious mod
+running on a sensitive site on desktop already has access to my sensitive site. it doesn't seem to gain
+anything by jumping to my phone". The same holds the other way round.
+
+Two things follow from that, by design, with no change to the code:
+
+- **A synced change around an allowed line.** held.js judges a change to a mod by its powers and by
+  the hash of each line that uses one (above, "held by what their code does"). A change that keeps those
+  lines byte for byte and alters the values they use isn't held. That is the reading's limit on one device
+  too (a chat's edit, an import, the editor in the panel), and it is the same limit across sync, no wider:
+  sync adds a way for the change to arrive, not a kind of change. A new power, or a changed line that uses
+  one, still waits for the person's OK on the device it arrives on, with the hold naming the other device.
+- **"On" arriving for a sensitive site's mod.** A mod's own switch follows the last change on either
+  device, for a sensitive site's twin too (PHONE-SYNC.md 4b, D12). Switching it on on one device is the
+  person's choice for both. A hold isn't a switch: it stays each device's (D13).
+
+What is accepted with that, in so many words:
+
+- **A site the person is signed in to on one device only.** Something that holds the other device reaches
+  that site's phone twin through sync, within what a twin's mod can do without a new OK: page changes, and
+  the powers already allowed on the device it arrives on.
+- **Someone who holds a pairing key without holding the computer or the phone** (a key lifted from a
+  backup, a phone that was sold while still paired) is that person's device as far as sync and runs go,
+  until the phone is removed in Settings. Removing it makes it a stranger again at once.
+
+What stays each device's, and never arrives by sync: an approval (a hold's OK), Pause all, a site's tier
+switches, a site's connection or its "Agent on this site" level, and a switch that safe mode set: a mod that
+a device's safe mode switched off stays off on that device until the person switches it there, whatever the
+other device's switch says (PHONE-SYNC.md 4b, D15 as changed 2026-11-22; `sync.js` `planSwitches`, the mark
+`safe` on the device's own switch).
+
+**A run started from the phone** is still fenced as above, and honours this computer's "Agent on this site:
+Off" (PHONE-LINK.md 6, step 2a). The helper knows the level from what the browsers last
+said, never from the phone: at Off the page copy and screenshot are dropped unwritten, `trif phone page`,
+`try` and `screenshot` are refused, and a free mod the run writes is held for `agent-off-free` as a
+side-panel run's is. The rest is by design under the same reasoning: a phone's run reads the desktop
+mods a chat on another site may read, the sensitive list counts only through that Off, and there is no cap on
+a paired phone's runs.
+
+Tests: tests/phone-link-*.test.js (the published Noise vector, pairing, refusals with nothing sent, the
+folder limit, the commands for the phone's page), and tests/phone-link-e2e.test.js, the whole story with a
+stand-in phone against the real helper on 127.0.0.1; the sync's: tests/phone-sync*.test.js, its end-to-end
+test tests/phone-sync-e2e.test.js.
 
 ## The prompt
 

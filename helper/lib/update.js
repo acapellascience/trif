@@ -19,10 +19,23 @@
 // Feeds from before `signed` (0.3.0) have only `published`, the release day, also signed: they're dated by
 // that. Every feed release.js has written has one, so the rule is the same for them, with no cutoff date
 // to pick; a feed with neither (none was ever made) is refused. Releases before 0.3.0 ignore `signed`.
+// A feed dated in the future is refused too (FEED_SKEW_MS): one signed with a slipped clock would never expire.
+//
+// And a feed that stops coming isn't silence. update.json remembers when a feed last verified (`verifiedAt`).
+// After that a missing feed (a 404) is a failed check like any other: what was offered stays and the reason is
+// kept. When checks have failed for 8 weeks since then (the same FEED_MAX_AGE_MS: by then the last feed seen
+// would have expired anyway), the summary says since when (`noFeedSince`) and the panel says so in Settings.
 //
 // Installing downloads the package (checking its size and sha256 against the signed feed), unpacks it
 // and runs its own `trif setup --copy`, which swaps it into <home>/app the same way a first install
 // does. Only installs that run from <home>/app are updated: a git checkout updates with git.
+//
+// What an update updates: the helper, AGENTS.md and the rest of <home>/app, whose extension/ folder is the
+// one Chrome loads unpacked from (the browser then reloads it: host.js reloadExtension). The Chrome Web
+// Store's TRIF isn't in there: Chrome updates that extension itself, from the store, after Google's review
+// of each version, so for a while it can be a version behind the helper (host.js extensionBehind says so in
+// its panel, `trif doctor` too). Nothing here may say the store's extension updated. (Firefox's add-on
+// likewise updates from its own feed, updates/firefox.json.)
 //
 // config.json: "autoUpdate": true installs updates without asking (off by default); "checkForUpdates":
 // false stops checking altogether. Both apply to the mods feed too (modsfeed.js: new versions of Tim's mods
@@ -36,9 +49,15 @@ const { execFile } = require('child_process');
 const P = require('./paths');
 const { browserTable, browsersSetUp: setUpIn } = require('./browsers');
 const { acquireInstallLock, LockBusy, LOCK_ENV } = require('./lock');
+const { envName } = require('./env');
+const R = require('./runtime');
 
 const CHECK_EVERY_MS = 20 * 60 * 60 * 1000; // a cached answer is good for this long
 const FEED_MAX_AGE_MS = 8 * 7 * 24 * 60 * 60 * 1000; // a feed signed longer ago than this is refused (above)
+// A feed signed later than now is refused, past this much: five minutes, for the release machine's clock and
+// this one's not agreeing to the second. (A computer whose clock is further behind than that refuses a feed
+// signed in the last while, and takes it at a later check.)
+const FEED_SKEW_MS = 5 * 60 * 1000;
 const FEED_MAX = 256 * 1024;
 const PACKAGE_MAX = 50 * 1024 * 1024;
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -102,7 +121,11 @@ function fetchUrl(url, { maxBytes = FEED_MAX, timeoutMs = 20000, redirects = 5 }
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
         res.resume();
         if (redirects <= 0) return reject(new UpdateError(`too many redirects fetching ${url}`));
-        return resolve(fetchUrl(new URL(res.headers.location, url).href, { maxBytes, timeoutMs, redirects: redirects - 1 }));
+        const next = new URL(res.headers.location, url).href;
+        // (plain http is for a URL that starts on this machine, a test or a local mirror: an https one is
+        // never sent on to it, where any program on the machine could be the one that answers)
+        if (url.startsWith('https:') && !next.startsWith('https:')) return reject(new UpdateError(`refusing to download ${next} (https only)`));
+        return resolve(fetchUrl(next, { maxBytes, timeoutMs, redirects: redirects - 1 }));
       }
       if (res.statusCode !== 200) {
         res.resume();
@@ -146,8 +169,18 @@ function feedTooOld(feed, now = Date.now(), maxAge = FEED_MAX_AGE_MS) {
 }
 
 /**
- * The feed, if `sig` (base64) is the release key's signature of `bytes` and it isn't too old (feedTooOld:
- * `now`, `maxAge`); throws otherwise.
+ * Why a feed dated later than now isn't used (the sentence the panel shows), or null. A `signed` time in the
+ * future is a signing clock that slipped, or this computer's: either way the 8 weeks can't be counted from it,
+ * and a feed dated years ahead would never expire.
+ */
+function feedInFuture(feed, now = Date.now(), skew = FEED_SKEW_MS) {
+  const at = feedSignedAt(feed);
+  return at !== null && at - now > skew ? "The update feed is dated in the future, so TRIF didn't use it." : null;
+}
+
+/**
+ * The feed, if `sig` (base64) is the release key's signature of `bytes`, it isn't too old (feedTooOld: `now`,
+ * `maxAge`) and isn't dated in the future (feedInFuture); throws otherwise.
  */
 function verifyFeed(bytes, sig, publicKey, { now = Date.now(), maxAge = FEED_MAX_AGE_MS } = {}) {
   if (!publicKey) throw new UpdateError("this build has no release key, so it can't verify updates");
@@ -161,7 +194,7 @@ function verifyFeed(bytes, sig, publicKey, { now = Date.now(), maxAge = FEED_MAX
   if (!pkg || !allowedUrl(pkg.url) || !/^[0-9a-f]{64}$/.test(String(pkg.sha256)) || !(pkg.size > 0 && pkg.size <= PACKAGE_MAX)) {
     throw new UpdateError('the update feed has no valid package (url, sha256, size)');
   }
-  const old = feedTooOld(feed, now, maxAge);
+  const old = feedTooOld(feed, now, maxAge) || feedInFuture(feed, now);
   if (old) throw new UpdateError(old);
   return { version: feed.version, published: typeof feed.published === 'string' ? feed.published : null, signedAt: feedSignedAt(feed),
     notes: typeof feed.notes === 'string' ? feed.notes.slice(0, 4000) : '', package: { url: pkg.url, sha256: pkg.sha256, size: pkg.size } };
@@ -169,7 +202,12 @@ function verifyFeed(bytes, sig, publicKey, { now = Date.now(), maxAge = FEED_MAX
 
 /** Fetch and verify the feed. opts.fetch replaces fetchUrl (tests); opts.now, the time it's judged at. */
 async function fetchFeed(url, { publicKey = require('./release-key'), fetch = fetchUrl, now = Date.now() } = {}) {
-  const [bytes, sig] = await Promise.all([fetch(url), fetch(`${url}.sig`, { maxBytes: 1024 })]);
+  const [bytes, sig] = await Promise.all([fetch(url), fetch(`${url}.sig`, { maxBytes: 1024 }).catch((e) => e)]);
+  if (sig instanceof Error) {
+    // (the feed is there and its signature isn't: a feed that isn't signed, not "no feed", which check() takes quietly)
+    if (/answered HTTP 404/.test(sig.message)) throw new UpdateError('the update feed is not signed by the TRIF release key; ignoring it');
+    throw sig;
+  }
   return verifyFeed(bytes, sig.toString('utf8'), publicKey, { now });
 }
 
@@ -221,24 +259,37 @@ function installable(ws, root = P.REPO_ROOT) {
   if (realOrResolved(root) !== realOrResolved(ws.appDir)) {
     return { ok: false, why: P.isGitCheckout(root)
       ? `${P.FULL_NAME} is running from a git checkout (${root}), so it updates with git pull, not from here.`
-      : `TRIF runs from ${root}, not ${ws.appDir}; run \`npx timsrobot setup\` to install a copy that can update` };
+      : `TRIF runs from ${root}, not ${ws.appDir}; run \`${P.INSTALL_COMMAND}\` to install a copy that can update` };
   }
   return { ok: true, why: null };
 }
 
 /**
- * What the panel and CLI show: { current, latest, available, notes, published, checkedAt, error, auto,
- * checks, canInstall, why, lastInstalled }.
+ * When a feed last verified on this install (ms), or null: never. For an update.json from before `verifiedAt`,
+ * the feed it has (`latest`) was seen at its last check, as near as it says.
  */
-function summary(ws, s = readState(ws.home), root = P.REPO_ROOT) {
+function lastVerified(s) {
+  if (Number.isFinite(s.verifiedAt)) return s.verifiedAt;
+  return s.latest && Number.isFinite(s.checkedAt) ? s.checkedAt : null;
+}
+
+/**
+ * What the panel and CLI show: { current, latest, available, notes, published, checkedAt, error, noFeedSince,
+ * auto, checks, canInstall, why, lastInstalled }. `noFeedSince`: when a feed last verified (ms), once the last
+ * check failed and that's more than 8 weeks ago, else null. (Only after a failed check: a computer that was
+ * off for the 8 weeks hasn't looked yet, and its first check is a minute away.)
+ */
+function summary(ws, s = readState(ws.home), root = P.REPO_ROOT, now = Date.now()) {
   const current = packageJson(root).version || P.VERSION;
   const latest = s.latest && SEMVER.test(String(s.latest.version)) ? s.latest : null;
   let available = false;
   try { available = !!latest && compareVersions(latest.version, current) > 0; } catch { available = false; }
   const inst = installable(ws, root);
+  const seen = lastVerified(s);
   return {
     current, latest: latest ? latest.version : null, available, notes: available ? latest.notes || '' : '',
     published: available ? latest.published || null : null, checkedAt: s.checkedAt || null, error: s.error || null,
+    noFeedSince: s.error && seen !== null && now - seen > FEED_MAX_AGE_MS ? seen : null,
     auto: autoUpdateOn(ws), checks: checksOn(ws), source: feedUrl(ws, packageJson(root)) ? 'github' : null,
     canInstall: inst.ok, why: inst.why, lastInstalled: s.lastInstalled || null,
   };
@@ -248,27 +299,45 @@ function summary(ws, s = readState(ws.home), root = P.REPO_ROOT) {
 async function check(ws, { force = false, now = Date.now(), root = P.REPO_ROOT, ...feedOpts } = {}) {
   const s = readState(ws.home);
   const url = feedUrl(ws, packageJson(root));
-  if (!url) return summary(ws, { ...s, error: "this build doesn't say where its updates come from" }, root);
-  if (!checksOn(ws) && !force) return summary(ws, s, root);
-  if (!force && s.checkedAt && now - s.checkedAt < CHECK_EVERY_MS && !s.error) return summary(ws, s, root);
+  if (!url) return summary(ws, { ...s, error: "this build doesn't say where its updates come from" }, root, now);
+  if (!checksOn(ws) && !force) return summary(ws, s, root, now);
+  if (!force && s.checkedAt && now - s.checkedAt < CHECK_EVERY_MS && !s.error) return summary(ws, s, root, now);
+  // (an update.json from before `verifiedAt`, with a feed: when that was last seen is kept from here on)
+  if (!Number.isFinite(s.verifiedAt) && s.latest) s.verifiedAt = lastVerified(s) ?? now;
   try {
     const feed = await fetchFeed(url, { ...feedOpts, now });
     s.latest = { version: feed.version, notes: feed.notes, published: feed.published };
     s.error = null;
+    s.verifiedAt = now;
   } catch (e) {
-    // No feed there (nothing released yet, or the repo is still private): nothing to offer, not an error.
-    s.error = /answered HTTP 404/.test(e.message) ? null : e.message;
+    // No feed there, and none ever verified on this install (nothing released yet, a fork, the repo still
+    // private): nothing to offer, not an error. Once one has (`verifiedAt`; `latest`, for a state file from
+    // before it), a missing feed is a failed check like any other: what was offered stays and the reason is
+    // kept. Otherwise whoever can remove the file, without the key, keeps every install on "up to date".
+    const never = !Number.isFinite(s.verifiedAt) && !s.latest;
+    s.error = never && /answered HTTP 404/.test(e.message) ? null : e.message;
     if (!s.error) s.latest = null;
   }
   s.checkedAt = now;
   writeState(ws.home, s);
-  return summary(ws, s, root);
+  return summary(ws, s, root, now);
 }
 
 // Native host manifests (and the Safari bridge's agent) setup wrote before, so the update keeps the same
 // browsers set up.
 function browsersSetUp() {
   return setUpIn(browserTable()).map((b) => b.key);
+}
+
+// How long the new version's setup may take, and what it's told (TRIF_SETUP_TIMEOUT_MS) so it can give a
+// download of TRIF's own Node most of it. Updaters from before the runtime kill setup at 120 s and say
+// nothing; setup then keeps the download to 75 s (setup.js chooseNode). Under the install lock's 15 min.
+const SETUP_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** The node to run the new version's setup with: TRIF's own when it's installed, else the one running this. */
+function updateNode(home, { execPath = process.execPath, installed = R.installedNode } = {}) {
+  if (R.runtimeOf(execPath, home)) return execPath;
+  return installed(home) || execPath;
 }
 
 function run(file, args, opts) {
@@ -286,7 +355,8 @@ function run(file, args, opts) {
  * version went into <home>/app but its setup failed at a later step (a browser's manifest, the Safari
  * bridge): it's installed, and the setup output says what to fix.
  */
-async function install(ws, { root = P.REPO_ROOT, fetch = fetchUrl, browsers = browsersSetUp(), node = process.execPath, ...feedOpts } = {}) {
+async function install(ws, { root = P.REPO_ROOT, fetch = fetchUrl, browsers = browsersSetUp(), node = null, ...feedOpts } = {}) {
+  if (!node) node = updateNode(ws.home);
   const inst = installable(ws, root);
   if (!inst.ok) throw new UpdateError(inst.why);
   const url = feedUrl(ws, packageJson(root));
@@ -328,8 +398,8 @@ async function installLocked(ws, { feed, from, fetch, browsers, node, lock }) {
     const args = [path.join(pkgRoot, 'helper', 'cli.js'), 'setup', '--copy', '--no-link', '--home', ws.home];
     if (browsers.length) args.push('--browser', browsers.join(','));
     const recordedPath = typeof ws.config?.env?.PATH === 'string' && ws.config.env.PATH ? ws.config.env.PATH : process.env.PATH;
-    const env = { ...process.env, PATH: recordedPath, TRIF_HOME: ws.home, [LOCK_ENV]: lock.token };
-    const r = await run(node, args, { cwd: tmp, env });
+    const env = { ...process.env, PATH: recordedPath, TRIF_HOME: ws.home, [LOCK_ENV]: lock.token, [envName('SETUP_TIMEOUT_MS')]: String(SETUP_TIMEOUT_MS) };
+    const r = await run(node, args, { cwd: tmp, env, timeout: SETUP_TIMEOUT_MS });
     const tail = r.out.trim().split('\n').slice(-6).join('\n');
     // Setup exits 1 for any problem, including ones after the copy; what matters is whether <home>/app
     // now holds the new version.
@@ -341,11 +411,22 @@ async function installLocked(ws, { feed, from, fetch, browsers, node, lock }) {
     s.lastInstalled = { from, to: feed.version, notes: feed.notes, at: Date.now(), ...(warning ? { warning } : {}) };
     s.latest = { version: feed.version, notes: feed.notes, published: feed.published };
     s.error = null;
+    s.verifiedAt = Date.now(); // (the feed it was installed from verified)
     writeState(ws.home, s);
     return { from, to: feed.version, notes: feed.notes, output: r.out, warning };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/**
+ * After an install, for the connected extensions' kinds (helper ping: 'unpacked', 'store', 'other'): what
+ * to say about a Web Store extension, which this didn't update, or null.
+ */
+function storeNote(kinds = []) {
+  return kinds.includes('store')
+    ? "The extension from the Chrome Web Store isn't updated here: Chrome updates it by itself once Google has reviewed the new version, usually within a day or two."
+    : null;
 }
 
 /** The version now installed in <home>/app (another helper, or `npx timsrobot setup`, may have updated it). */
@@ -354,7 +435,7 @@ function installedVersion(ws) {
 }
 
 module.exports = {
-  packageJson, UpdateError, CHECK_EVERY_MS, FEED_MAX_AGE_MS, feedSignedAt, feedTooOld, githubRepo, FIREFOX_XPI, firefoxAddonUrl, feedUrl, compareVersions, allowedUrl, fetchUrl, verifyFeed, fetchFeed,
-  readState, writeState, setConfigKey, autoUpdateOn, checksOn, installable, summary, check, install, installedVersion,
-  browsersSetUp,
+  packageJson, UpdateError, CHECK_EVERY_MS, FEED_MAX_AGE_MS, FEED_SKEW_MS, feedSignedAt, feedTooOld, feedInFuture, githubRepo, FIREFOX_XPI, firefoxAddonUrl, feedUrl, compareVersions, allowedUrl, fetchUrl, verifyFeed, fetchFeed,
+  readState, writeState, setConfigKey, autoUpdateOn, checksOn, installable, summary, check, install, installedVersion, storeNote,
+  browsersSetUp, updateNode, SETUP_TIMEOUT_MS,
 };

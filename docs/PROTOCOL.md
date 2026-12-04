@@ -25,7 +25,8 @@ dependencies, no build step.**
      watches the mods folder, pushing mods to the extension.
    - `cli.js`: the `trif` command agents (and people) run.
    - `trif setup` installs everything: workspace, native host manifest, wrapper script, CLI link.
-     Strangers run it as `npx timsrobot setup` (npm package `timsrobot`, see "Native host installation").
+     Strangers run it through `curl -fsSL https://timsrobot.com/install.sh | sh` (no Node needed: it brings
+     TRIF's own) or, with Node, `npx timsrobot setup` (npm package `timsrobot`); see "Native host installation".
 3. **Workspace** (`~/.trif/`, overridable with env `TRIF_HOME`, or `WEBMODS_HOME` as it was called before 0.2.0). The agent's working directory:
    ```
    ~/.trif/
@@ -77,6 +78,26 @@ dependencies, no build step.**
 extension ID: this dev ID, the Chrome Web Store ID (unknown until the first upload; add it to
 `STORE_EXTENSION_IDS` in `helper/lib/paths.js`), and any extra IDs in `config.json` (private folder)
 `"extensionIds": [...]`. (The private key lives in `.keys/`, gitignored; it's only needed to pack a .crx.)
+
+The store ID's one place is `STORE_EXTENSION_ID` in `helper/lib/paths.js` ('' until the first upload), with
+`STORE_LISTED` (false until the listing is public): only with both do setup, doctor and the site point people
+at the listing (`storeListingUrl()`); until then they say Load unpacked.
+
+**Which TRIF is talking.** Chrome starts the host with the caller's origin as its first argument; the helper
+reads the ID from it (`callerExtensionId`) and its kind (`extensionKind`: `unpacked` for the dev ID, `store`,
+`other` for config.json's), never from the extension's own word. After the hello it sends
+`{type:"identity", id, kind, others:[{id, kind}]}` (every other TRIF ID it accepts), shows `extension.id` and
+`extension.kind` in `ping`, and words updates by it (`update.extensionUpdates`: `helper`, `store` or
+`browser`; a store extension older than the helper gets `extensionBehind`, as Firefox's add-on does).
+
+**Two TRIFs in one profile** (extension/twins.js): an extension with `others` sends each of those IDs
+`chrome.runtime.sendMessage(id, {type:"trif.twin", version, kind, ready, sites})` (where it runs mods; `ready`:
+connected, user scripts on, not paused) and answers the same message from them (`onMessageExternal`, only from
+IDs the helper named). The `unpacked` one leaves every site a ready non-unpacked twin runs mods on to it (its
+mods register on `onSites()` less those). Each tells its helper `{type:"twins", others:[{id, version, ready}],
+standingDown}`, which `ping` shows as `twins` and `trif doctor` warns about. Older extensions ignore
+`identity`; an unpacked one older than 0.4.0 doesn't answer, so doctor also warns when both kinds are connected
+in one browser.
 
 ```
 "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvrM00irPxw843QWA7797u9U1QLvK2M9cHdfoblqrEGec2aA++jHrJMdStaXa19U5R+K+aI8atnfwq4FLGDNid11AcgBavxUgtOGU7cXIXDX8MVdbfBVdMl4oMcfOVH1QJW6z0X5CzavJ5+F4HQj2dOQ8gMEBqjrB0k8rGD7G+93Tj7ewODVcYclNqZJUEfnGbz+TIbHh98F6KkwIvbJF3ng3Uh/6Qq7lXgPa6sGvRTIHGTJ0tD7xeJ7sWteE/3f8jzs6pKyYJyBqxoPYciim2LtzgxF+BHFe7c8CBFRflRTG0ofwblJwcRNhqMFYIwsxZes7QVd1c/ul/xdk2uOu9wIDAQAB"
@@ -222,7 +243,8 @@ memory is the footprint of all the browser's processes; Firefox's baseline is ab
 | `{type:"hello", version, userScripts: bool, chrome: "<version>", browser, family, browserVersion, installId, features:[…]}` | Sent on connect. `userScripts` is false when the "Allow User Scripts" switch is off. `browser`: the browser's name (since 0.3.2 its own: Brave, Edge, Opera, Vivaldi, Arc, Chromium, Chrome; Firefox or a fork's name; Safari: `lib.js` `detectBrowser`; before, every Chromium browser said Chrome); `family`: `chromium`, `firefox` or `safari`, what the code goes by (missing before 0.3.2: the name tells); `browserVersion`: the browser's own version where it has one (Opera's, not Chromium's; `chrome` stays the engine's), else null. `features`: what this extension can do beyond 0.2.4's protocol, so the helper doesn't have to go by the version: `modsParts` (takes `modsPart`), `modsSame` (takes mods it has without their code), `boxRun` (`run` takes `world: "box"`). No `features` means 0.2.4 or older. |
 | `{type:"modsResend", reason}` | A set in parts didn't arrive whole, or a mod sent as `same` wasn't there (`reason` says how). The helper logs it and sends the set again, every mod whole, once per set; if that fails too, the next change or reconnect sends it again (whole). |
 | `{type:"response", id, ok:true, result}` / `{type:"response", id, ok:false, error:"message"}` | Answer to a request. |
-| `{type:"modsApplied", registered:[ids], errors:[{id, error}], splits:[hosts]}` | After applying a `mods` message. `splits`: the sensitive sites of their own it knows of (mail.google.com), each a site apart in a site's boxed mods together (helper/lib/sitecombos.js). |
+| `{type:"modsApplied", registered:[ids], errors:[{id, error}], splits:[hosts], visibility, agentSites}` | After applying a `mods` message. `splits`: the sensitive sites of their own it knows of (mail.google.com), each a site apart in a site's boxed mods together (helper/lib/sitecombos.js). `visibility`: which sites' mods chats on other sites may not read (see "Sensitive sites"; helper/lib/visibility.js). `agentSites`: the user's "Agent on this site" choices, `{site: "off"\|"look"\|"run"}`, kept per browser for a run a paired phone starts (PHONE-LINK.md 6, step 2a). |
+| `{type:"siteSettings", visibility, agentSites}` | When "Agent on this site", the sensitive list or a site's "chats on other sites can read" changes: the same two fields, at once, so the helper doesn't wait for the next `modsApplied`. |
 | `{type:"log", level, message}` | Extension-side diagnostics; the helper writes them to `helper.log` (private folder). |
 
 ## Safari
@@ -293,13 +315,14 @@ Without one, the target is the active tab of the last-focused normal window.
 | `open` | `to` (URL) | `{id, url}`: opens a new background tab (never takes focus), waits for load. From a side-panel run: as `navigate`, from an empty tab |
 | `text` | tab selector | `{url, title, text}`: `document.body.innerText`, capped at 200 000 chars |
 | `sweep` | `selector`, `text` (regex; `/re/flags`, else case-insensitive), `color` (any CSS colour), `tolerance` (0-255 per channel, default 2), `limit` (matches returned, default 200), `budget` (ms, default 4000), `scroll` (bool) + tab selector | Every instance of a kind of thing on the page, from `extension/sweep.js` run in the isolated world: `{url, query, target, scanned:{elements, roots, shadowRoots, closedShadowRoots, frames, ms}, partial, skipped:{crossOriginFrames, unreadableSheets}, total, summary:{visible, hidden, inViewport, fixed, sticky, inShadowRoots, inFrames, regions, props}, groups:[{signature, count, visible, regions, example}], matches:[{element, text, region, position, visible, inViewport, root, props?}], rules}`. Searches the document, shadow roots (closed ones through `chrome.dom.openOrClosedShadowRoot` / Firefox's `openOrClosedShadowRoot`) and same-origin frames. With `color`, `rules` lists the stylesheet rules and custom properties using it, and the rules using those (`var()`). `partial` says why it stopped early (time budget, 100 000 elements). |
-| `screenshot` | `full: bool`, `copy: bool`, `timeout` (ms) + tab selector | `{dataUrl, how, note, full, cut?}` PNG (`extension/screenshot.js`). The extension never switches tabs or focuses windows, since agents may run while the user browses. `how`: `visible` (captureVisibleTab of a tab that's showing), `tab` (Firefox's `tabs.captureTab`: any tab in its exact state, `full` from its page rect, up to 12 000 px), `copy` (Chrome, a tab that isn't showing or `full`, only with `copy: true`, otherwise an error that names `trif screenshot --copy` and suggests sweep/text/run: a fresh copy of the tab's URL loaded, muted, in a new unfocused window the size of the tab's, against the right edge of the screen with 45% of it past the edge (Chrome doesn't draw covered windows, and refuses bounds less than half on screen; refused bounds fall back to the tab's window position), at the tab's scroll position, captured, and closed; `stale: true` when the copy's page was hidden anyway, so captures after a scroll may be old frames; `full` stitches up to 14 captures, hiding fixed and sticky elements after the first). `note` tells the agent what it got when that isn't simply the tab on screen. Safari: a tab that isn't showing is an error. Without `<all_urls>` (see "Site access"): only `visible`, of a tab the user clicked TRIF's toolbar button on (`activeTab`); anything else is an error saying so. Copy windows are listed in `chrome.storage.session` `probes` while open, and closed on the next start if the worker stopped mid-capture. The CLI writes the image to a file and the note to stderr. |
+| `screenshot` | `full: bool`, `copy: bool`, `timeout` (ms) + tab selector | `{dataUrl, how, note, full, cut?}` PNG (`extension/screenshot.js`). The extension never switches tabs or focuses windows, since agents may run while the user browses. `how`: `visible` (captureVisibleTab of a tab that's showing), `tab` (Firefox's `tabs.captureTab`: any tab in its exact state, `full` from its page rect, up to 12 000 px), `copy` (Chrome, a tab that isn't showing or `full`, only with `copy: true`, otherwise an error that names `trif screenshot --copy` and suggests sweep/text/run: a fresh copy of the tab's URL loaded, muted, in a new unfocused window the size of the tab's, against the right edge of the screen with 45% of it past the edge (Chrome doesn't draw covered windows, and refuses bounds less than half on screen; refused bounds fall back to the tab's window position), at the tab's scroll position, captured, and closed; `stale: true` when the copy's page was hidden anyway, so captures after a scroll may be old frames; `full` stitches up to 14 captures, hiding fixed and sticky elements after the first). `note` tells the agent what it got when that isn't simply the tab on screen. Safari: a tab that isn't showing is an error. Without `<all_urls>` (see "Site access"): only `visible`, of a tab the user clicked TRIF's toolbar button on or pressed TRIF's shortcut on (`activeTab`), waiting up to 60 s for that with a note in the panel when one follows the tab's window; anything else is an error saying so. Copy windows are listed in `chrome.storage.session` `probes` while open, and closed on the next start if the worker stopped mid-capture. The CLI writes the image to a file and the note to stderr. |
 | `record` | `site`, `on: bool` | `{recording:[sites], site, changed}`. Turns the network recorder on/off for a hostname (and its subdomains). Takes effect on the next page load. `changed`: whether it was the other way before. Switching off is allowed on a site TRIF is off for. Recording a side-panel run switched on (changed, from its token) is switched off by the helper when that run's `done` goes out; recording that was already on, or that a terminal switched on, is left alone. |
 | `requests` | `filter` (regex string, matched against URL), `limit` (default 50) + tab selector | `[{i, method, url, status, type:"fetch"|"xhr", size, time}]`, newest last |
 | `request` | `i` + tab selector | `{method, url, status, requestBody, responseText}` (bodies capped at 2 MB each) |
 | `errors` | tab selector | `[{mod, message, stack, time}]`: errors thrown by mods in that page |
 | `logs` | tab selector | `[{mod, level, args:[strings], time}]`: what mods logged with `trif.log(...)` |
 | `mod.enable` | `id`, `enabled: bool`, `wait: bool` + tab selector | `{id, enabled, reloaded}`: switches a mod on/off (below). `reloaded` = the tab id reloaded, or null |
+| `mod.notBroken` | `id`, `page?` (an address) | `{id, pages}`: `trif not-broken`, a fix run's "nothing is broken" for a "may be broken" flag: that page (or every page the mod is flagged on) comes and goes for this version of the mod (extension/modhealth.js markNotBroken), the flag and its card done. From a run: its own site's mods (every `@match` in its scope; a phone view's run, its phone mods) and pages on its site |
 
 ### Sites TRIF is on for (`sitesOn`)
 
@@ -377,7 +400,12 @@ TRIF asks for each site's permission when it's turned on there (Fix, Connect), a
   `scope` (the host's site) and `splits` (the sites of their own the extension knows of): the helper takes
   `scope` when it's the site or a part of it under the same registrable domain (helper/lib/scope.js
   runScope), and locks every other site's folder by `scopeOf`. `status` carries `sensitiveBlocked` (the
-  sensitive sites on the block list), which `trif status` counts instead of listing.
+  sensitive sites on the block list), which `trif status` counts instead of listing. `agent.start` (and
+  `modsApplied`, kept per browser in switches.json for runs that come without it) also carries `visibility:
+  {hidden, shown, sensitive}`: the sites the user set "Chats on other sites can read this site's mods" off
+  and on for (`modsReadable` in storage, `{type: "modsReadable.set", site, readable: true|false|null}` from
+  the panel), and the sensitive list's patterns; a sensitive site is off unless shown. The helper leaves the
+  hidden sites out of the run entirely (helper/lib/visibility.js; docs/STAGING.md "Other sites' mods").
 - **Taken back** in the browser's settings: `permissions.onAdded`/`onRemoved` re-read the access, re-sync the mods and stop runs on sites that lost it. The site stays in `sitesOn`, so connecting
   it brings it back as it was.
 - **The browser's own blocked sites** (Chrome's "Don't allow extensions on these sites") don't show in
@@ -402,7 +430,17 @@ TRIF asks for each site's permission when it's turned on there (Fix, Connect), a
   on the next click in that window: the panel says which window it's in with `{type: "panel.window",
   windowId}`) instead of `openPanelOnActionClick`, because only then does the click give TRIF `activeTab`
   on that tab (also where the panel opens in a window instead: see "The panel in a window"). Without `<all_urls>`, `screenshot` captures only the tab in front, after that click; a tab
-  that isn't showing, `full` and `copy` are an error that says so (see `screenshot`).
+  that isn't showing, `full` and `copy` are an error that says so (see `screenshot`). TRIF's shortcut does what
+  the click does (the manifest's `see-tab` command, "Let TRIF see this tab", Alt+Shift+S, ⌥⇧S on a Mac; not in
+  the Safari build): `activeTab` on the tab in front, with the focus in the page or the panel, and the panel
+  opened if it isn't open there (never closed). A click inside the panel gives nothing. The background keeps a
+  record of the tabs it has `activeTab` on (`extension/capturegrant.js`, `chrome.storage.session`
+  `captureGrants`), dropped by the browser's rules: Chrome and Edge, another origin or the tab closing; Firefox,
+  any new document; all, a restart. When `screenshot` is refused for want of it and a panel follows the tab's
+  window, the panel shows a note on that tab ("Click the robot to let TRIF see this tab", `seeTab` in the
+  status: `[{tabId, windowId, site, shortcut, until}]`), the extension sends `requestWaiting` (60 s more), and
+  the screenshot is taken as soon as the click or the shortcut comes on that tab; a click then leaves the side
+  panel open. After 60 s, the error, saying the panel asked.
 
 ### The phone view (`phone.open`, `phone.close`, `phone.state`)
 
@@ -669,9 +707,15 @@ the panel tags it "from <browser>" while it's off.
 
 ## Native host installation (`trif setup`)
 
-First install, for anyone with Node ≥ 18: **`npx timsrobot setup`**. The npm package `timsrobot` (root
-`package.json`, `bin: trif → helper/cli.js`) ships `helper/`, `extension/`, `examples/` and this file.
-Re-running setup is safe; run it again to update.
+First install: **`curl -fsSL https://timsrobot.com/install.sh | sh`** (setup's options after `sh -s --`).
+timsrobot.com/install.sh redirects to the newest GitHub release's `install.sh` (site/src/index.js), filled in
+by scripts/release.js from scripts/install.sh: it downloads TRIF's own Node (pinned in
+`helper/runtime.json`) and the release's package, checks both against their SHA-256, and runs
+`helper/cli.js setup --copy` with that Node, which keeps it in `<home>/runtime` (docs/NO-NODE.md). Anyone
+with Node ≥ 18 can run **`npx timsrobot setup`** instead, with the same result (setup fetches TRIF's own
+Node too). The npm package `timsrobot` (root `package.json`, `bin: trif → helper/cli.js`) ships
+`helper/`, `extension/`, `examples/` and this file. Re-running setup is safe; run it again to update.
+`trif uninstall` undoes it (mods and settings stay unless `--all`).
 
 - **Where the wrappers point (install mode).**
   - `copy` (default when the package isn't a git checkout, i.e. `<package>/.git` doesn't exist, as
@@ -807,7 +851,8 @@ on the main branch; both are read from raw.githubusercontent.com for the repo in
   `checkForUpdates: false`; config.json `modsFeed` overrides where. A check that fails (not fetched, not
   signed, not a mods feed, too old, or a file that isn't the signed one) changes nothing and keeps its
   reason in `<home>/.mods-feed/state.json`: the Summary's `modsFeed.problem` (Settings shows it under the
-  update status) and `trif doctor` (a warning). None published (HTTP 404) isn't a problem.
+  update status) and `trif doctor` (a warning). None published (HTTP 404) isn't a problem, until a
+  feed has verified on this install: from then a 404 is a failed check too, and what was kept stays.
   Written by `node scripts/release.js mods-feed`, empty at each release, signed again by `refresh-feed`.
 - `updates/firefox.json` for Firefox: its update manifest (`addons[id].updates[{version, update_link,
   update_hash}]`). The Firefox build's `browser_specific_settings.gecko.update_url` points at it, so
@@ -827,8 +872,10 @@ later step failed: a manifest, the Safari bridge), the update counts as installe
 running from `<home>/app` update themselves; a git checkout says to use git. config.json
 `checkForUpdates: false` stops the checks.
 
-`Summary = {current, latest, available, notes, published, checkedAt, error, auto, checks, source,
-canInstall, why, lastInstalled, installing, modsFeed}`; `modsFeed` (0.3.2) is `{checkedAt, problem}` for the
+`Summary = {current, latest, available, notes, published, checkedAt, error, noFeedSince, auto, checks, source,
+canInstall, why, lastInstalled, installing, modsFeed}`; `noFeedSince` is when a feed
+last verified (ms), once the last check failed and that is more than eight weeks ago, else null: Settings then
+says "No update feed seen since {date}, so TRIF can't tell if there's an update."; `modsFeed` (0.4.0) is `{checkedAt, problem}` for the
 mods feed's last check (`problem` a sentence, or null), or null when it isn't checked. The helper sends the
 Summary again once the mods feed's check is done.
 
@@ -931,6 +978,38 @@ overwriting the user's own changes. Only examples whose header says `@source web
   on: off only on sites both were off on. It remembers that in chrome.storage.local `absorbed`, so after
   that the switch is the user's. A new workspace just gets the merged mods.
 
+## The phone link (branch `phone-link`, not released)
+
+The iPhone app's "My computer": a paired phone on the same Wi-Fi asks this computer's agent for a phone mod.
+Its design, its wire protocol (Noise IK over TCP, found over Bonjour as `_trif._tcp`) and its messages
+(`hello`, `run.start`, `run.event`, `run.result`, `run.resume`, `run.ack`, `run.stop`, `tool.request`,
+`tool.result`) are in **docs/PHONE-LINK.md**, not here. What touches this file's protocols:
+
+- **Helper ⇄ extension.** `phone.status`, `phone.on`, `phone.off`, `phone.pair.start`, `phone.pair.stop` and
+  `phone.remove` are requests of the side panel's alone, like `agent.withoutSandbox`: over the extension's own
+  connection, refused on the socket and from a run. The helper sends `{type: "phoneLink", status}` when the
+  link changes, once the panel has asked for the status (PHONE-LINK.md section 7). The extension's messages
+  are `phoneLink.status|on|off|pair.start|pair.stop|remove|sync`, from the panel page only (extension/phonelink.js;
+  the QR code is drawn by extension/qr.js). `phone.sync {on}` is the phone sync's switch (on for a paired phone).
+- **Runs.** A phone's run is an ordinary run of the default agent whose site is the page's phone twin
+  (`phone~<host>`, made by the helper from the page's address). Its events go to the phone, never to the
+  extension as `agentEvent`s, and of this file's commands it may use only the helper's own (`ping`, `mods`,
+  `mod.code`, `mod.diff`, and `mod.delete`/`mod.restore` in its own twin): a page command is refused before it
+  reaches the extension, since the page is on the phone (PHONE-LINK.md section 6).
+- **CLI.** `trif phone page [selector] [--limit N]`, `trif phone try <mod>`, `trif phone screenshot`: inside a
+  phone's run only, answered by the phone through the helper (`remote.page`, `remote.try`,
+  `remote.screenshot` on the run's mailbox), within a minute or with the reason in words.
+- **Phone sync.** The phone's mods and the computer's phone twins (`sites/phone~<site>/`) kept the same, both
+  ways, over the same session: `sync.begin`, `sync.get`, `sync.put`, `sync.end` from the phone, `sync.changed`
+  (a nudge naming nothing) from the computer. A mod is named by its id, `<site>/<name>`, never a path; the helper
+  writes only in the phone twins (and history, trash, its private folder). What arrives is checked like an
+  import and held by held.js as a change from outside, its hold saying which phone. The design, the messages and
+  the limits: **docs/PHONE-SYNC.md** (sections 7 and 9). Code: helper/lib/phonelink/sync.js, syncsession.js.
+- **Files.** `<private>/phone-link.json` (on or off, the port, the paired phones' public keys),
+  `<private>/phone-link/kept/` (runs a phone hasn't fetched yet), `<private>/phone-link/sync/<phone id>.json`
+  (each phone's sync base, mode 600) and `$TRIF_HOME/synced.json` (what the sync wrote, for held.js); the
+  computer's private key is in the keyring (service `TRIF phone link`). Code: helper/lib/phonelink/.
+
 ## Repository layout
 
 ```
@@ -1007,7 +1086,19 @@ Nothing is hosted; the agent uses the user's own login/subscription.
     plain `login` line ("Claude Code needs you to log in again.") instead of an error, and none of the
     agent's own text about it; the panel shows its login notice, and the message that run was sent goes
     back in the text box (unless something was typed there meanwhile), to send again once logged in.
-    While running: a working indicator, the Stop button.
+    While running: a working indicator, the Stop button, and the text box still usable: Send (or Enter)
+    then *queues* the message (`chat:<site>` `queue: [{id, text, time, opts, now?}]`, `opts` the agent,
+    model, effort and tab it would have started with). Queued messages show under the conversation, each
+    with its text (a click puts it back in the box), when it goes, **Send now** and ×. When the run is done
+    (not stopped, nothing failed) every queued message goes, joined into one message in order, as the next
+    run in the same conversation, whether a panel is open or not; stopped or failed, they wait (with Send
+    now). Send now while a run works: Claude Code takes it in the run itself (`agent.inject`, below), at its
+    next step, and it shows in the chat as sent there; other agents (Codex) can't, so the run is stopped
+    (what it did is kept) and the message sent as soon as it has stopped, resuming the conversation. A
+    message written into a run that the run never took (stopped first: `done.notTaken`) leaves the chat and
+    is sent again. After a background restart queued messages wait, never sent by themselves. Only the
+    panel page may queue or send them (`chat.queue`, `chat.sendNow`, `chat.unqueue`; lib.js
+    `queuedMessage`, `queueAfterRun`).
   - **Slash commands.** The panel handles `/model [name|default]` (sets the model setting: each message
     is a new agent process, so the agent's own `/model` would last one message), `/clear` or `/new`
     (New chat) and `/help`, answering with a tool-style line (`chat.note`). Any other `/…` goes to the
@@ -1021,7 +1112,7 @@ Nothing is hosted; the agent uses the user's own login/subscription.
     page groups mods by site: the folder (minus `www.`) if the mod runs there, else its one site, else
     "Several sites"; mods matching any host go under "Every site".
   - No reload prompt: the agent reloads the tab after each change (AGENTS.md), and switches reload it too.
-  - **States:** helper not connected → short setup instructions (`npx timsrobot setup`, link to Setup page);
+  - **States:** helper not connected → short setup instructions (`SETUP_COMMAND`: the curl installer, link to Setup page);
     user scripts off → button opening chrome://extensions/?id=…; agent missing → the error text from the
     helper (it includes the fix); agent not logged in (`loggedIn === false` in `agent.list`, or the chat's
     last line is a run's `login` line) → "Claude Code isn't logged in" with a **Log in** button (see
@@ -1039,7 +1130,7 @@ Nothing is hosted; the agent uses the user's own login/subscription.
   `{type: "agent.openModel.setKey", key}`, `{type: "agent.openModel.removeKey"}`,
   `{type: "agent.list"}`, `{type: "agent.login", agent}`, `{type: "agent.loginCode", loginId, code}`,
   `{type: "agent.loginCancel", loginId}`, `{type: "agent.withoutSandbox", agent, allow, site?, card?}`, `{type: "downloads.setWatch", on}`, `{type: "downloads.take" | "downloads.done" | "downloads.ignore", id, how?}`, `{type: "mod.preview", text, name}`, `{type: "mod.try", text, name?, tabId}` and `{type: "mod.untry", tabId}` (the panel page only: "Try it here" runs a style mod's rules in the page's world, or a boxed mod in TRIF's sandbox with no powers, once, in that tab, if TRIF is on there and the mod's @match covers it; never a free mod; `mod.untry` reloads the tab; background.js tryMod) and `{type: "chat.sandboxCard", site, card}` (from the panel page only; see "Organization settings"), `{type: "status"}`, `{type: "mod.enable", id, enabled, tab}`,
-  `{type: "mod.approve", id, tab}`, `{type: "mod.update", id, choice, site, tab}`, `{type: "mod.delete", id, site, tab}`, `{type: "mod.restore", id, site, tab}` (the tab is reloaded if the mod runs there; with `site`, the chat gets a `{role: "mod", text: "x.js was deleted.", undo: id}` line, marked `undone: true` once restored, and a "was restored (off, as before)" line), `{type: "shipped.install", ids or sites, others?, tab?}` and `{type: "shipped.none"}` (Tim's mods: the setup page, Settings, a site's panel; with `tab`, it reloads if one of the added mods runs there), `{type: "instructions.get"}`, `{type: "instructions.set", text}`, `{type: "chat.clear", site}`, `{type: "chat.note", site, text}`. Background forwards agent commands to the
+  `{type: "mod.approve", id, tab}`, `{type: "mod.update", id, choice, site, tab}`, `{type: "mod.delete", id, site, tab}`, `{type: "mod.restore", id, site, tab}` (the tab is reloaded if the mod runs there; with `site`, the chat gets a `{role: "mod", text: "x.js was deleted.", undo: id}` line, marked `undone: true` once restored, and a "was restored (off, as before)" line), `{type: "shipped.install", ids or sites, others?, tab?}` and `{type: "shipped.none"}` (Tim's mods: the setup page, Settings, a site's panel; with `tab`, it reloads if one of the added mods runs there), `{type: "instructions.get"}`, `{type: "instructions.set", text}`, `{type: "chat.clear", site}`, `{type: "chat.note", site, text}`, `{type: "chat.queue", site, text, tabId, url, agent?, model?, effort?}` (→ `{id, sent?}`: with no run going it goes at once, with any waiting), `{type: "chat.unqueue", site, id}` (→ `{text}`), `{type: "chat.sendNow", site, id}` (→ `{how: "sent" | "pushed" | "stopping" | "next" | "waiting"}`; these three from the panel page only). Background forwards agent commands to the
   helper as native `request`s with the same cmd and relays every native `{type: "agentEvent", runId,
   event}` to all panel ports (panels ignore runs and logins they didn't start, by id).
   If the helper disconnects mid-run (or mid-login), the background sends the panel `{kind: "error"}` then
@@ -1054,6 +1145,8 @@ New native request commands (answered with a normal `response`):
 | `agent.list` | – | `{agents: [{id, name, path, available, version, note, loggedIn, loginExpired?, canLogin, loginFix}], default}` |
 | `agent.start` | `agent, model?, site, url, tabId, prompt, sessionId?, merge?, openModel?` | `{runId}` right away; progress arrives as `agentEvent` messages. `merge`: a shipped mod's id, to merge its new version (see "Updates to shipped mods"). `openModel`: codex-oss only, this run's `{provider, model, baseUrl}` over the stored defaults (see "Open models") |
 | `agent.stop` | `runId` | `{stopped: true}` (SIGTERM, SIGKILL after 3 s) |
+| `agent.inject` | `runId, text, id` | `{injected: true}` or `{injected: false, why}`. The extension's connection only (never the socket or a run). A message the user sent while the run works, written into it: only a run started with `live: true` (`agent.start`; the background sets it) of an agent that can take one (`liveInput`: Claude Code, run with `--input-format stream-json --replay-user-messages`, its stdin open until its first `result`). Each message taken comes back as `{kind: "taken", id}`; `done.notTaken` lists the ids it never took |
+| `inview.shot` | `scope, dataUrl` | `{file}`. The extension's connection only (never the socket or a run). The screenshot of the viewport a side-panel message carries (extension/inview.js: "what you're looking at now"), a JPEG or PNG data URL, saved fresh as `in-view-<time>-<random>.jpg` in the scope's screenshots folder (the one its runs read: runs.js screenshotsFolder); `file` is the path the note gives the agent. Never sent for a sensitive site |
 | `agent.running` | – | `{runIds}`: the runs still going. In Safari the helper outlives the connection (the bridge keeps the host and queues its messages), so a chat's run survives a lost connection or a restarted background there instead of being marked interrupted; after reconnecting, the background finishes the ones that ended meanwhile (background.js `settleOrphans`) |
 | `agent.login` | `agent?` | `{loginId}` right away; progress arrives as `agentEvent` messages with `runId` = the loginId |
 | `agent.loginCode` | `loginId, code` | `{sent: true}` (writes the code and a newline to the login's stdin) |
@@ -1097,11 +1190,20 @@ An organization's managed settings can replace the limits TRIF gives a run: Code
 TRIF's permission profile ("… disallowed by requirements; falling back from trif-run to required value …",
 codex.js `sandboxOverridden`, said as Codex starts), and Claude Code's managed settings outrank TRIF's
 (`agents/claude-managed.js`, read before each Claude Code run: `managed-settings.json` and
-`managed-settings.d/*.json`, the MDM profile, the server-managed cache; `$TRIF_CLAUDE_MANAGED_DIR` replaces
-them in tests). Settings that only break runs (Claude Code's `allowManagedPermissionRulesOnly`, plan mode,
-`allowManagedReadPathsOnly`) stop the run with what they do. Settings that loosen TRIF's limits stop it
-with an `error` event `reason: "sandbox"` (and `done.error.kind: "sandbox"`) unless the user allowed that
-agent: the panel shows a card ("Your organization's Codex settings replace TRIF's sandbox.", **Stop** ·
+`managed-settings.d/*.json`, the MDM profile, the server-managed cache; a `policyHelper` there, a program
+whose output becomes the policy, counts as loosening; `$TRIF_CLAUDE_MANAGED_DIR` replaces them in tests), as
+do Codex's managed files on the computer, above TRIF's `-c` values (`agents/codex-managed.js`, read before
+each Codex and open-model run: `/etc/codex/requirements.toml`, `/etc/codex/managed_config.toml`, the system
+config `/etc/codex/config.toml` (below `-c`, but it can add MCP servers and tools), the Mac's
+MDM profile `com.openai.codex` keys `config_toml_base64` and `requirements_toml_base64`; TOML isn't parsed,
+so any with settings in it loosens, and one that can't be read stops the run; `$TRIF_CODEX_MANAGED_DIR`
+replaces them in tests). A check that throws or gives no usable answer stops the run too (runs.js
+`_preflight`: fails closed). Settings that only break runs (Claude Code's `allowManagedPermissionRulesOnly`,
+plan mode, `allowManagedReadPathsOnly`) stop the run with what they do. Settings that loosen TRIF's limits
+stop it with an `error` event `reason: "sandbox"` (and `done.error.kind: "sandbox"`; `machine: true` when
+they're on the computer, Codex's files or Claude Code's managed file or MDM profile, which apply to every login,
+so the card offers no personal login)
+unless the user allowed that agent: the panel shows a card ("Your organization's Codex settings replace TRIF's sandbox.", **Stop** ·
 **Use Codex anyway**). "Use … anyway" sends `{type: "agent.withoutSandbox", agent, allow: true, site, card}`
 (background.js takes it from the panel page alone, `isPanelPage`), the helper keeps the consent in
 config.json `withoutSandbox` in the private folder (`helper/lib/withoutsandbox.js`), and the panel sends
@@ -1195,8 +1297,8 @@ New helper → extension message: `{type: "agentEvent", runId, event}` where `ev
 
 Agent runs read web pages, and a page can carry instructions aimed at the agent. So each run is limited
 to one site, its **scope**: the registrable domain of the run's site (`en.wikipedia.org` →
-`wikipedia.org`; `bbc.co.uk`, `user.github.io` and a few other suffixes are handled; no full Public
-Suffix List). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the checks.
+`wikipedia.org`; `bbc.co.uk` and `user.github.io` by the Public Suffix List, which TRIF ships:
+SECURITY.md "What a site is"). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the checks.
 
 - **Mailbox.** A run reaches the helper only through its mailbox: a folder made for it alone,
   `~/Library/Caches/TRIF/boxes/<runId>/` (`~/.cache/trif/boxes/` on Linux; `runs.js` boxRoot),
@@ -1217,7 +1319,7 @@ Suffix List). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the 
   `RUN_COMMANDS`): the helper's own `ping` and `mods`, the mod-file commands `mod.delete`, `mod.restore`,
   `mod.code` and `mod.diff`, and the page commands its `trif` sends (`status`, `tabs`, `run`, `reload`,
   `navigate`, `open`, `close`, `text`, `sweep`, `screenshot`, `record`, `requests`, `request`, `errors`, `logs`,
-  `mod.enable`). Anything else from a run, a command nobody knows included, is refused by the helper and never
+  `mod.enable`, `mod.notBroken`). Anything else from a run, a command nobody knows included, is refused by the helper and never
   sent on to the extension. What the helper itself answers a run is its own site's: `mod.code` and `mod.diff`
   only for a mod in the run's site's folders (the rule its delete goes by, `trash.js` siteInScope: a phone view's
   run its phone twin's mods only, a sensitive site of its own and its parent each their own), refused before the
@@ -1241,8 +1343,8 @@ Suffix List). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the 
   volumes that ignore them (APFS by default: `/Users/x/.TRIF/SITES/` is the workspace's `sites/`).
 - **Extension.** With `args.scope`, page commands only act on tabs whose URL is http(s) on the scope or
   a subdomain (`tabs` lists only those; others fail with an error naming the scope); `open`/`navigate`
-  only go to such URLs; `record` only for such sites; `mod.enable` only for mods whose every `@match` is
-  in scope. The tab can navigate between that check and the injection, so the document is checked again
+  only go to such URLs; `record` only for such sites; `mod.enable` and `mod.notBroken` only for mods whose every
+  `@match` is in scope. The tab can navigate between that check and the injection, so the document is checked again
   from inside (`lib.js` pageGuard: the scope, and TRIF on there): `run`'s code starts with the check,
   and the other page commands (`text`, `sweep`, `requests`, `request`, `errors`, `logs`) inject it first,
   in the isolated world, where it marks the document, and only count their result if the mark is still
@@ -1303,7 +1405,9 @@ Suffix List). `helper/lib/scope.js` computes it; `extension/lib.js` mirrors the 
     itself, which node and `mkdir -p` must be able to look at; inside folders on the way to something
     readable, such as `~/.codex` for its skills or `~/src` for a checkout's `~/src/trif/helper`, every
     other item: Codex's login stays unreadable; but not inside `~/Documents`, `~/Desktop`,
-    `~/Downloads`, `~/Library` and the other folders macOS asks the user about before they're listed);
+    `~/Downloads` and the other folders macOS asks the user about before they're listed: one of those that
+    leads to something readable is neither walked nor denied. `~/Library` is walked like any other (macOS guards folders inside it, not its own listing, so with node under
+    `~/Library/pnpm` the rest of `~/Library` is denied, browser profiles included);
     and never the private folder, denied by name wherever it is, with the run's own screenshots folder
     (`<private>/screenshots/<scope>/`) reopened inside it, as its mailbox is inside the denied
     `~/Library`. Real paths compared as the volume does (case on APFS). Codex offers the
@@ -1474,11 +1578,12 @@ The user's standing instructions (`instructions.md`) reach claude through the wo
   notarized, so macOS may show an "rg Not Opened" dialog during runs: harmless (click Done), or clear it
   with `xattr -d com.apple.quarantine <codex dir>/codex-path/rg`.
 
-- **codex-oss**, "Open model (via Codex)", experimental: the codex adapter (same binary, flags,
+- **codex-oss**, "Open model (via Codex)": the codex adapter (same binary, flags,
   permission profile and event parsing) with the model from somewhere else. See "Open models" below.
-  Never the default agent (`agent.list` marks it `experimental: true`).
+  Never the default agent (`agent.list` marks it `experimental: true`, a flag that means only that:
+  open models aren't labelled experimental anywhere people see).
 
-### Open models (`codex-oss`, experimental)
+### Open models (`codex-oss`)
 
 `helper/lib/agents/codex-oss.js`. Codex 0.166 talks to any server speaking OpenAI's **Responses API**
 (`wire_api = "responses"`; the chat-completions wire API is gone from Codex). Ollama, LM Studio and

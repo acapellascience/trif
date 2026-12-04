@@ -12,9 +12,24 @@ const { listHelpers, describeHelper } = require('./helpers');
 const { browserFamily, browserLabel } = require('./browsers');
 const { scanMods, planMods, MAX_MOD_BYTES, MAX_MODS_BYTES } = require('./mods');
 const { isExecutable } = require('./setup');
+const { staleGuides } = require('./guides');
 const { firefoxAddonUrl } = require('./update');
+const R = require('./runtime');
 
+// The extension's page in Chrome: the connected one's (the helper knows its ID from Chrome), else the
+// unpacked one's, which every install had before the Web Store (both IDs: paths.js).
 const EXT_URL = `chrome://extensions/?id=${P.EXTENSION_ID}`;
+const extUrl = (ext) => (ext && ext.id ? `chrome://extensions/?id=${ext.id}` : EXT_URL);
+const KIND_WORDS = { store: 'from the Chrome Web Store', unpacked: 'loaded unpacked', other: 'loaded unpacked, a test build' };
+
+/**
+ * How to install the Chrome extension: from the Web Store once it's listed (paths.js storeListingUrl), with
+ * Load unpacked as the other way; until then (and always from a checkout) Load unpacked.
+ */
+function installHow(extensionDir, { store = P.storeListingUrl(), checkout = P.isGitCheckout() } = {}) {
+  const unpacked = `Load unpacked from ${extensionDir}; its ID must be ${P.EXTENSION_ID}`;
+  return store && !checkout ? `from the Chrome Web Store, ${store} (or ${unpacked})` : unpacked;
+}
 
 function parseWrapper(text) {
   const m = text.match(/exec\s+"((?:[^"\\]|\\.)*)"\s+"((?:[^"\\]|\\.)*)"/);
@@ -58,6 +73,26 @@ function checkWrapperScript(script, ws) {
   return { status: 'warn', title: `host wrapper runs ${script}, not this copy (${P.HOST_JS})` };
 }
 
+/**
+ * Which Node the wrapper runs: TRIF's own (docs/NO-NODE.md), whole and the version this build pins, or the
+ * computer's. A copy install on the computer's Node warns (it breaks when that Node is removed or
+ * upgraded), unless TRIF_RUNTIME turned the runtime off or there's none for this platform; a git
+ * checkout on it is expected. Returns { status, title, fix? } or null.
+ */
+function runtimeCheck(node, home, { copy, setupFix, env = process.env, check = R.checkRuntime } = {}) {
+  const rt = check(node, home);
+  if (rt) {
+    if (rt.problem) return { status: 'fail', title: `TRIF's own Node in ${rt.dir} is damaged: ${rt.problem}`, fix: `remove that folder (rm -rf ${JSON.stringify(rt.dir)}), then ${setupFix}` };
+    if (rt.version !== rt.pinned) return { status: 'warn', title: `TRIF's own Node is v${rt.version}; this TRIF uses v${rt.pinned}`, fix: setupFix };
+    return { status: 'ok', title: `TRIF's own Node v${rt.version} (${rt.dir})` };
+  }
+  let off = null;
+  try { const s = R.runtimeSetting(env); off = s.off || (R.platformKey(process.platform, process.arch, s.pins) ? null : `none for ${process.platform}-${process.arch}`); } catch (e) { off = e.message; }
+  if (!copy) return { status: 'info', title: `TRIF runs on this computer's Node (${node}), as a git checkout does (trif setup --runtime for TRIF's own)` };
+  if (off) return { status: 'info', title: `TRIF runs on this computer's Node (${node}); its own is off (${off})` };
+  return { status: 'warn', title: `TRIF runs on this computer's Node (${node}), not its own: it stops working if that Node is removed or upgraded`, fix: 'run: trif setup --runtime' };
+}
+
 const SAFARI_PORT = require('../safari-bridge').PORT;
 
 /** "1 mod", "14 mods". */
@@ -70,8 +105,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
  * Chrome's, the usual case.
  * browsers: { chromium: [labels], firefox, safari, extensionDir } -> lines
  */
-function helperDownFix({ chromium = [], firefox = false, safari = false, extensionDir }) {
-  const loadUnpacked = `Load unpacked from ${extensionDir}; its ID must be ${P.EXTENSION_ID}`;
+function helperDownFix({ chromium = [], firefox = false, safari = false, extensionDir, store, checkout }) {
+  const loadUnpacked = installHow(extensionDir, { store, checkout });
   const several = (chromium.length ? 1 : 0) + (firefox ? 1 : 0) + (safari ? 1 : 0) > 1;
   if (several) {
     return [
@@ -107,6 +142,51 @@ function helperDownFix({ chromium = [], firefox = false, safari = false, extensi
   ];
 }
 
+/**
+ * The Web Store's TRIF beside the helper: installed twice (the extension found the other one: helper
+ * host.js 'twins'), and an extension older than the helper (the store updates it after Google's review,
+ * the helper updates from TRIF's own feed). [{status, title, fix}]
+ */
+function storeChecks(info) {
+  const out = [];
+  const ext = info.extension || {};
+  const twins = (info.twins && info.twins.others) || [];
+  const unpacked = ext.kind === 'unpacked' ? { id: ext.id, me: true } : twins.find((t) => t.kind === 'unpacked');
+  const store = ext.kind === 'unpacked' ? twins.find((t) => t.kind !== 'unpacked') : ext.kind ? ext : null;
+  if (twins.length && unpacked && store) {
+    out.push({ status: 'warn',
+      title: `TRIF is installed twice in this ${ext.browser || 'Chrome'} profile: from the Chrome Web Store and loaded unpacked${info.twins.standingDown ? ' (the unpacked one leaves the sites the Web Store\'s runs mods on to it)' : ''}`,
+      fix: `turn your sites on in the Web Store's TRIF (its side panel), then remove the unpacked one: open chrome://extensions/?id=${unpacked.id} and click Remove` });
+  }
+  if (ext.kind === 'store' && ext.version && info.helper) {
+    let older = false;
+    try { older = require('./update').compareVersions(String(ext.version), String(info.helper)) < 0; } catch { older = false; }
+    if (older) {
+      out.push({ status: 'info', title: `the extension is v${ext.version} and the helper v${info.helper}: Chrome updates the extension from the Chrome Web Store by itself, usually within a day or two of a release`,
+        fix: "until it does, anything new in this release that needs the new extension waits (the helper's side works with the older one)" });
+    }
+  }
+  return out;
+}
+
+/**
+ * The unpacked TRIF and the Web Store's both connected in the same browser while neither has said it
+ * found the other: an unpacked one from before 0.4.0 can't answer. Separate profiles are fine, so it's
+ * a warning that says "if". {title, fix} or null.
+ */
+function bothKindsConnected(info, others) {
+  if (info.twins) return null;
+  const all = [info, ...others.map((h) => h.info)].filter((i) => i && i.extension && i.extension.kind);
+  const browser = (i) => i.extension.browser || 'Chrome';
+  const unpacked = all.find((i) => i.extension.kind === 'unpacked');
+  const store = unpacked && all.find((i) => i.extension.kind !== 'unpacked' && browser(i) === browser(unpacked));
+  if (!store) return null;
+  return {
+    title: `${browser(unpacked)} has the unpacked TRIF (v${unpacked.extension.version}) and the Web Store's (v${store.extension.version}) connected: if they're in the same profile, both run your mods`,
+    fix: `remove the unpacked one in that profile: open chrome://extensions/?id=${unpacked.extension.id} and click Remove (turn your sites on in the Web Store's TRIF first)`,
+  };
+}
+
 /** Whether something accepts connections on 127.0.0.1:port. */
 function portOpen(port, timeoutMs = 1000) {
   return new Promise((resolve) => {
@@ -135,16 +215,17 @@ async function doctor(opts = {}) {
   const ws = P.workspace(opts.home);
   const checks = [];
   const add = (status, title, fix, detail) => checks.push({ status, title, fix, detail });
-  // From a git checkout, point at its CLI; otherwise npx fetches TRIF again if the install is broken.
+  // From a git checkout, point at its CLI; otherwise the installer fetches TRIF (and its Node) again if the
+  // install is broken.
   const setupFix = P.isGitCheckout()
     ? 'run: trif setup   (or: node ' + P.CLI_JS + ' setup)'
-    : 'run: npx timsrobot setup   (or: trif setup)';
+    : `run: ${P.INSTALL_COMMAND}   (or: trif setup)`;
   let installRoot = P.REPO_ROOT; // where the wrapper's files are: its extension/ is what Chrome should load
 
   // Node
   const major = nodeMajor(process.version);
   if (major >= 18) add('ok', `Node ${process.version}`);
-  else add('fail', `Node ${process.version} is too old (TRIF needs Node 18 or newer)`, 'install a current Node from https://nodejs.org or with your package manager, then run trif setup again');
+  else add('fail', `Node ${process.version} is too old (TRIF needs Node 18 or newer)`, P.isGitCheckout() ? 'install a current Node from https://nodejs.org or with your package manager, then run trif setup again' : setupFix);
 
   // Workspace
   if (fs.existsSync(ws.home) && fs.existsSync(ws.modsDir)) add('ok', `workspace ${ws.home}`);
@@ -204,7 +285,7 @@ async function doctor(opts = {}) {
       const r = spawnSync(w.node, ['--version'], { encoding: 'utf8', timeout: 5000 });
       const v = (r.stdout || '').trim();
       if (nodeMajor(v) < 18) {
-        add('fail', `host wrapper's node ${w.node} is ${v || 'not runnable'}; TRIF needs Node 18+`, 'install a current Node, then ' + setupFix);
+        add('fail', `host wrapper's node ${w.node} is ${v || 'not runnable'}; TRIF needs Node 18+`, P.isGitCheckout() ? 'install a current Node, then ' + setupFix : setupFix);
       } else {
         wrapperOk = true;
         installRoot = path.resolve(w.script, '..', '..');
@@ -212,8 +293,20 @@ async function doctor(opts = {}) {
         add('ok', `host wrapper ${ws.hostWrapper} -> ${w.script} (${copy ? 'installed copy' : 'linked'}, node ${v})`);
         const problem = checkWrapperScript(w.script, ws);
         if (problem) add(problem.status, problem.title, problem.fix || setupFix);
+        const rt = runtimeCheck(w.node, ws.home, { copy, setupFix });
+        if (rt) add(rt.status, rt.title, rt.fix);
       }
     }
+  }
+
+  // The guides side-panel runs read: the helper the wrapper runs keeps them in step with its
+  // helper/workspace/ when it starts and before each run (guides.js), so out of date means it hasn't since.
+  if (fs.existsSync(ws.home) && !envVar('RUN_BOX')) {
+    const stale = staleGuides(ws.home, path.join(installRoot, 'helper'));
+    if (stale.length) {
+      add('warn', `workspace guides out of date with ${path.join(installRoot, 'helper', 'workspace')}: ${stale.map((g) => `${g.name} (${g.why})`).join(', ')}`,
+        `restart your browser (the helper refreshes them when it starts, and before each side-panel run), or ${setupFix}`);
+    } else add('ok', 'workspace guides up to date');
   }
 
   // The browsers' setup lives outside the workspace (~/Library…), which a side-panel agent run's sandbox
@@ -338,10 +431,12 @@ async function doctor(opts = {}) {
       add('fail', 'the helper is running but the extension never said hello', `reload the extension at ${EXT_URL} (or restart Chrome) and run trif doctor again; check ${ws.log}`);
     } else {
       const firefox = browserFamily(info.extension) === 'firefox';
-      add('ok', `extension v${info.extension.version} on ${browserLabel(info.extension)}`);
+      const kind = KIND_WORDS[info.extension.kind];
+      add('ok', `extension v${info.extension.version} on ${browserLabel(info.extension)}${kind ? ` (${kind})` : ''}`);
       if (info.extension.userScripts) add('ok', firefox ? 'user scripts are allowed' : '"Allow User Scripts" is on');
       else if (firefox) add('fail', 'user scripts aren\'t allowed, so mods can\'t run', `click the TRIF toolbar button in ${info.extension.browser || 'Firefox'}, then "Allow user scripts", then reload your tabs`);
-      else add('fail', '"Allow User Scripts" is OFF, so mods can\'t run', `open ${EXT_URL}, turn on "Allow User Scripts", then reload your tabs`);
+      else add('fail', '"Allow User Scripts" is OFF, so mods can\'t run', `open ${extUrl(info.extension)}, turn on "Allow User Scripts", then reload your tabs`);
+      for (const c of storeChecks(info)) add(c.status, c.title, c.fix);
     }
     for (const e of (info.modsApplied && info.modsApplied.errors) || []) {
       add('fail', `extension couldn't register ${e.id}: ${e.error}`, 'fix the mod\'s @match/@exclude patterns (see AGENTS.md)');
@@ -349,6 +444,8 @@ async function doctor(opts = {}) {
     // Each connected browser has its own helper; `trif` uses this one unless told --browser.
     const others = envVar('RUN_TOKEN') ? [] : (await listHelpers(ws.home)).filter((h) => h.pid !== info.pid);
     if (others.length) add('ok', `also connected: ${others.map(describeHelper).join(', ')}`, 'trif commands go to the default browser; add --browser <name|pid> to use another');
+    const both = bothKindsConnected(info, others);
+    if (both) add('warn', both.title, both.fix);
   }
 
   // Mods
@@ -362,7 +459,9 @@ async function doctor(opts = {}) {
     mod: `make the mod smaller: keep sounds, pictures and other big data out of its code (a mod can be up to ${mb(MAX_MOD_BYTES)})`,
     total: `remove mods you don't use, or make big ones smaller: all of them together can be up to ${mb(MAX_MODS_BYTES)}`,
     extension: info?.extension && browserFamily(info.extension) === 'firefox' ? 'update the add-on: about:addons, the gear, Check for Updates'
-      : info?.extension && browserFamily(info.extension) === 'safari' ? 'build and open TRIF.app from this version' : `update the extension: reload TRIF on ${EXT_URL}`,
+      : info?.extension && browserFamily(info.extension) === 'safari' ? 'build and open TRIF.app from this version'
+        : info?.extension?.kind === 'store' ? 'wait for Chrome to update TRIF from the Chrome Web Store (it does by itself, usually within a day or two of a release)'
+          : `update the extension: reload TRIF on ${extUrl(info?.extension)}`,
   };
   if (fs.existsSync(ws.modsDir)) {
     if (!modProblems.length) add('ok', `${plural(mods.length, 'mod')} in ${ws.modsDir}`);
@@ -416,7 +515,7 @@ async function doctor(opts = {}) {
     else if (st?.loggedIn === false && a.id !== listed.default && defaultReady) add('info', `${a.name} isn't logged in (only needed if you pick it in the side panel)`, adapter.loginFix);
     else if (st?.loggedIn === false) add('warn', `${a.name} isn't logged in, so the side panel can't use it`, adapter.loginFix);
   }
-  // Open models through Codex (experimental, agents/codex-oss.js): set up in config.json `openModel`?
+  // Open models through Codex (agents/codex-oss.js): set up in config.json `openModel`?
   const oss = listed.agents.find((a) => a.id === 'codex-oss');
   if (oss && !oss.available && ws.config.openModel) add('warn', 'Open model: set up, but it runs through Codex, which isn\'t available', agents.getAdapter('codex-oss').missing);
   else if (oss && oss.available) for (const c of await agents.getAdapter('codex-oss').doctorChecks(ws, { codexVersion: oss.version })) add(c.status, c.title, c.fix);
@@ -450,4 +549,4 @@ function formatDoctor({ ok, checks }) {
   return out.join('\n');
 }
 
-module.exports = { doctor, formatDoctor, parseWrapper, checkWrapperScript, helperDownFix };
+module.exports = { doctor, formatDoctor, parseWrapper, checkWrapperScript, helperDownFix, runtimeCheck, installHow, storeChecks, bothKindsConnected };

@@ -30,6 +30,9 @@ const MENU = {
   'search-box': { hold: (site, args) => `adds a search box that searches ${args && args[0] ? hostOf(args[0].replace('{link}', 'l')) : site}${args && args[0] && args[0].includes('{link}') ? ' (in the place a link on the page names)' : ''}`, built: true, args: 'one' },
   'go-to': { hold: (site, args) => goToWords(site, args), built: true },
   embeds: { hold: (site, args) => `can play videos this page links to, inside the page (from ${(args || []).map((a) => a.split('/')[0].replace(/^www\./, '')).join(', ')})`, built: true, soft: true },
+  // (0.3.x: data from another server, fetched by TRIF outside the page, from the header's addresses only:
+  // extension/loadpower.js has the rules, background.js loadForMod applies them)
+  load: { hold: (site, args) => `can load data from ${loadWords(args)}, without your cookies. It can't put what's on this page into them, only choose which of them it loads, and when`, built: true },
   'rewrite-requests': { hold: (site, args) => `changes what ${site} receives from this page: ${(args || []).map(rewriteWords).join('; ')}`, built: true },
   'block-events': { hold: (site, args) => `can keep this site from seeing some of what you do here (${blockWords(args)}), so the site doesn't react to it`, built: true },
   'page-events': { hold: (site, args) => `can send this page's own code these signals: ${(args || []).join(', ')}`, built: true },
@@ -67,6 +70,19 @@ const goToWords = (site, args) => {
   const reload = (args || []).includes('reload') ? 'can reload this page; it ' : '';
   return `${reload}${list.length ? `can take you to these pages on ${site}: ${list.map((p) => p.replace(/\[([^\]]+)\]/, (m, v) => `one of ${v.split('|').join(', ')}`)).join(', ')}, or to a link the page shows` : `can take you to a link a page on ${site} shows`}`;
 };
+// (the load power's addresses for people: each host, with its paths as the header writes them)
+const loadWords = (args) => {
+  const by = new Map();
+  for (const a of args || []) {
+    const m = /^https?:\/\/([^/?#]+)(\/[^?#]*)?/.exec(String(a));
+    if (!m) continue;
+    const host = m[1].toLowerCase().replace(/:\d+$/, '').replace(/^www\./, ''); // (the site, as people know it: no port)
+    if (!by.has(host)) by.set(host, []);
+    const p = m[2] || '/';
+    if (!by.get(host).includes(p)) by.get(host).push(p);
+  }
+  return [...by].map(([h, ps]) => `${h} (${ps.join(', ')})`).join(', ') || 'the addresses its header lists';
+};
 const NAMES = Object.keys(MENU);
 
 class PowersError extends Error {}
@@ -94,12 +110,21 @@ function checkEventName(n, what) {
 }
 // (a key of the site's storage: local:, session: or cookie:, the name literal or a prefix with * at the end;
 // never everything, nor one named like a login)
-const TOKENISH = /(^|[^a-z])(auth|token|session|sess|sid|secret|passw|pwd|jwt|csrf|xsrf|credential|api[-_]?key|bearer|login|oauth)/i;
+// (the words where they stand as a word of the name: at its start or after a mark, as before. And
+// sid, which plain words have in them (inside, aside), where it stands as a word of the name: at its start or
+// after a mark, as a capital-S word (userSid), or in capitals (SAPISID). extension/sandbox.js has the same three
+// patterns, for the real key a prefix takes in: tests/guards-box.test.js keeps them in step.)
+const TOKENISH = /(^|[^a-z])(auth|token|session|sess|secret|passw|pwd|jwt|csrf|xsrf|credential|api[-_]?key|bearer|login|oauth)/i;
+// (and where a name is written in one piece: the word capitalised after a small letter, accessToken, userSession,
+// or in capitals, PHPSESSID, JSESSIONID. Not the letters anywhere: coauthor and assessment are plain words.)
+const CAMELISH = /[a-z](Auth|Token|Session|Sess|Secret|Passw|Pwd|Jwt|JWT|Csrf|CSRF|Xsrf|XSRF|Credential|Api[-_]?[Kk]ey|API[-_]?[Kk]ey|Bearer|Login|OAuth|Oauth)|AUTH|TOKEN|SESS|SECRET|PASSW|PWD|JWT|CSRF|XSRF|CREDENTIAL|API[-_]?KEY|BEARER|LOGIN/;
+const SIDISH = /(^|[^A-Za-z])[Ss][Ii][Dd]|[a-z]S[Ii][Dd](?![a-z])|SID/;
+const loginNamed = (k) => TOKENISH.test(k) || CAMELISH.test(k) || SIDISH.test(k);
 function checkStorageKey(a) {
   const m = /^(local|session|cookie):([\w.:$@!~+/-]{1,100}?)(\*)?$/.exec(a);
   if (!m) throw new PowersError(`site-storage: "${a}" isn't a key: local:name, session:name or cookie:name (a prefix may end with *)`);
   if (m[3] && m[2].length < 3) throw new PowersError(`site-storage: "${a}": a prefix is at least 3 characters before the *`);
-  if (TOKENISH.test(m[2])) throw new PowersError(`site-storage: "${m[2]}" is named like a login (token, session, auth…): a boxed mod doesn't get those`);
+  if (loginNamed(m[2])) throw new PowersError(`site-storage: "${m[2]}" is named like a login (token, session, auth…): a boxed mod doesn't get those`);
   return a;
 }
 // (a rewrite: the operation's name, then path=value. What a rule may write is as narrow as what it may name:
@@ -144,6 +169,9 @@ function checkVariant(rest) {
   for (const c of changes) {
     const m = /^([^\s→]+?)(?:→|->)([^\s→]*)$/.exec(c);
     if (!m || m[1].length > 60 || m[2].length > 60 || /\/\/|@|\\/.test(m[1] + m[2])) throw new PowersError(`image-variants: "${c}" isn't a change from→to (up to 60 characters each, no // or @)`);
+    // (a change that can start at the path's first / must leave a / there: `/→.other.example/` would move the
+    // picture to another host, pbs.twimg.com.other.example; the sandbox checks the address it makes too)
+    if (m[1].startsWith('/') && !m[2].startsWith('/')) throw new PowersError(`image-variants: "${c}" could take the / that ends the host's name: a change that starts with / goes to one that starts with /`);
     out.push(`${m[1]}→${m[2]}`);
   }
   return out.join(' ');
@@ -160,6 +188,83 @@ function checkGlobal(n) {
   if (!/^[A-Za-z_$][\w$]{0,60}$/.test(n) || BROWSER_NAMES.test(n) || /^on/.test(n) || /^(webkit|moz|ms)/i.test(n)) throw new PowersError(`site-data: "${n}" isn't a data global TRIF filters (a name like ytInitialData; never a browser name)`);
   return n;
 }
+// (load: the addresses it may load, each checked as extension/loadpower.js parseLoadAddress checks it, which the
+// background applies with its own copy; tests/loadpower.test.js keeps the two the same. https only, but for this
+// computer; no #, no user name; a path segment or a query value is literal, [one|two], {1-50} or {a_key}: the value
+// the server sent back under that key; at most 1024 forms an address, its ranges and lists multiplied and a
+// parameter left out counting one more; and a header's addresses all local or all remote)
+const LOAD_SLOT_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,40}$/;
+const LOAD_WORD = /^[A-Za-z0-9_.-]{1,40}$/;
+const LOAD_PATH = /^[A-Za-z0-9_.~!$'()=:@%-]{1,200}$/;
+const LOAD_QUERY = /^[A-Za-z0-9_.~!$'()*:@-]{0,200}$/;
+const loadLocal = (h) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h.endsWith('.localhost') || h.endsWith('.test');
+// (this computer or the network it's on, by its name: extension/loadpower.js localPlace)
+function loadPlaceLocal(host) {
+  let h = String(host || '').toLowerCase();
+  try { h = new URL(`http://${h}/`).hostname; } catch { /* as written */ }
+  if (loadLocal(h) || /\.(local|lan|internal|localdomain|home\.arpa)$/.test(h)) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(h);
+  if (!m) return false;
+  const a = Number(m[1]), b = Number(m[2]);
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
+const loadHostOf = (a) => /^https?:\/\/([A-Za-z0-9.-]+|\[::1\])/.exec(a)[1].toLowerCase();
+const LOAD_CHOICES_MAX = 1024;
+// (a slot's forms: 0 for the header's own text, else how many values it takes; one for a value the server sent)
+function loadSlot(t, where) {
+  let m = /^\{(\d{1,7})-(\d{1,7})\}$/.exec(t);
+  if (m) {
+    const min = Number(m[1]), max = Number(m[2]);
+    if (min > max || max > 1000000 || max - min > 1000) throw new PowersError(`load: {${m[1]}-${m[2]}} in ${where} isn't a range TRIF takes (whole numbers up to 1000000, at most 1000 apart: a number the mod picks from a wide range could carry what it read)`);
+    return max - min + 1;
+  }
+  m = /^\{([^{}]*)\}$/.exec(t);
+  if (m) { if (!LOAD_SLOT_NAME.test(m[1])) throw new PowersError(`load: {${m[1]}} in ${where} isn't a key's name (letters, digits, _ and -) or a range ({1-50})`); return 1; }
+  m = /^\[([^\]]*)\]$/.exec(t);
+  if (m) {
+    const vs = m[1].split('|');
+    if (vs.length > 20 || !vs.every((v) => LOAD_WORD.test(v)) || new Set(vs).size !== vs.length) throw new PowersError(`load: [${m[1]}] in ${where} isn't a list of plain words ([top|latest]: up to 20, letters, digits, _ . -)`);
+    return vs.length;
+  }
+  if (/[{}[\]|]/.test(t)) throw new PowersError(`load: "${t}" in ${where}: a value is the header's own text, [one|other], {1-50} or {a_key}, whole`);
+  return 0;
+}
+function checkLoad(t) {
+  if (t.length > 500) throw new PowersError('load: an address is at most 500 characters');
+  const m = /^(https?):\/\/([A-Za-z0-9.-]+|\[::1\])(?::(\d{1,5}))?(\/[^?#\s]*)?(?:\?([^#\s]*))?$/.exec(t);
+  if (!m) throw new PowersError(`load: "${t}" isn't an address TRIF takes: https://host/path, with a query of the header's own (no #, no user name or password, no spaces)`);
+  const host = m[2].toLowerCase();
+  if (host !== '[::1]' && (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(host) || (!host.includes('.') && host !== 'localhost'))) throw new PowersError(`load: "${m[2]}" isn't a host name`);
+  if (m[1].toLowerCase() === 'http' && !loadLocal(host)) throw new PowersError(`load: ${host} needs https:// (plain http is only for this computer: localhost, 127.0.0.1, *.localhost, *.test)`);
+  if (m[3] && (Number(m[3]) < 1 || Number(m[3]) > 65535)) throw new PowersError(`load: port ${m[3]} isn't a port`);
+  const where = `${host}${m[4] || '/'}`;
+  let forms = 1;
+  (m[4] || '/').split('/').slice(1).forEach((s, i, all) => {
+    if (s === '' && i === all.length - 1) return;
+    if (s === '' || s === '.' || s === '..' || /^%2e/i.test(s)) throw new PowersError(`load: "${t}": the path has an empty, . or .. part`);
+    const n = loadSlot(s, where);
+    if (n) { forms *= n; return; }
+    if (s.includes('*')) throw new PowersError(`load: "${s}" in ${t}: no wildcards; list each address, with [words], {1-50} or {a_key} for a part that changes`);
+    if (!LOAD_PATH.test(s) || /%(?![0-9A-Fa-f]{2})/.test(s)) throw new PowersError(`load: "${s}" in the path of ${t} has characters TRIF doesn't take in an address's path`);
+  });
+  if (m[5]) {
+    const names = [];
+    for (const pair of m[5].split('&')) {
+      const i = pair.indexOf('=');
+      const name = i < 0 ? pair : pair.slice(0, i), value = i < 0 ? '' : pair.slice(i + 1);
+      if (!/^[A-Za-z0-9_.-]{1,60}$/.test(name)) throw new PowersError(`load: "${name}" in ${t} isn't a parameter's name (letters, digits, _ . -)`);
+      if (names.includes(name)) throw new PowersError(`load: ${name} is in ${t} twice`);
+      names.push(name);
+      const n = loadSlot(value, `${name}=`);
+      forms *= (n || 1) + 1; // (a parameter may be left out: one form more)
+      if (!n && !LOAD_QUERY.test(value)) throw new PowersError(`load: "${value}" (${name} in ${t}) has characters TRIF doesn't take in a fixed value (letters, digits and _ . ~ ! $ ' ( ) * : @ -)`);
+    }
+    if (names.length > 12) throw new PowersError(`load: ${t} names more than 12 parameters`);
+  }
+  if (forms > LOAD_CHOICES_MAX) throw new PowersError(`load: ${t.length > 120 ? `${t.slice(0, 117)}…` : t} can be written ${forms > 1e6 ? 'over a million' : forms} ways, and an address may have at most ${LOAD_CHOICES_MAX} (its ranges and lists multiplied, and each parameter may be left out: which one the mod picks could carry what it read). Narrow a range, or list fewer`);
+  return t;
+}
+
 /**
  * `// @migrate localStorage rrRave.zoom` lines: what a boxed mod's free version kept in the site's storage,
  * brought into its own settings once (extension/sandbox.js), listed on the hold. Returns ["local:rrRave.zoom", …].
@@ -215,6 +320,8 @@ function parsePowersWithArgs(values, mod = {}) {
         // or `reload`; or a path with one query parameter whose values are listed: /?mods=[red|blue])
         for (const p of rest) {
           if (p === 'reload') continue;
+          // (`//host/path` is an address on another site to the browser, not a path of this one)
+          if (/^\/[/\\]/.test(p)) throw new PowersError(`go-to: "${p}" isn't a page of this site: a path starts with one /, and // names another site`);
           const q = /^(\/[\w\-./~%@!$&'()+;=]*)\?([\w-]{1,40})=\[([^\]]+)\]$/.exec(p);
           if (q) {
             if (q[1].includes('..')) throw new PowersError(`go-to: "${p}" isn't a page of this site`);
@@ -230,9 +337,17 @@ function parsePowersWithArgs(values, mod = {}) {
       else if (name === 'rewrite-requests') args[name] = [...(args[name] || []), checkRewrite(rest)];
       else if (name === 'image-variants') args[name] = [...(args[name] || []), checkVariant(rest)];
       else if (name === 'embeds') args[name] = [...new Set([...(args[name] || []), ...rest.map(checkEmbed)])];
+      else if (name === 'load') {
+        const all = [...(args[name] || []), ...rest.map(checkLoad)];
+        if (new Set(all).size !== all.length) throw new PowersError('load: an address is listed twice');
+        if (all.length > 10) throw new PowersError('load: at most 10 addresses');
+        const local = all.find((a) => loadPlaceLocal(loadHostOf(a))), remote = all.find((a) => !loadPlaceLocal(loadHostOf(a)));
+        if (local && remote) throw new PowersError(`load: ${loadHostOf(local)} is on this computer or your own network and ${loadHostOf(remote)} isn't: one mod loads from one kind of place or the other, not both`);
+        args[name] = all;
+      }
       else if (name === 'site-data') { if (rest.length) args[name] = [...new Set([...(args[name] || []), ...rest.map(checkGlobal)])]; }
       else if (rest.length) throw new PowersError(`the ${name} power takes nothing after its name`);
-      if (['block-events', 'page-events', 'site-storage', 'embeds'].includes(name) && !(args[name] || []).length) throw new PowersError(`the ${name} power needs ${({ 'block-events': 'the events it keeps from the site: @powers block-events mouseover keydown click(button.cancel)', 'page-events': 'the signals it sends: @powers page-events my-app-reset', 'site-storage': 'the keys: @powers site-storage local:my-key session:other-key cookie:name', embeds: 'where its videos come from: @powers embeds www.youtube.com/embed' })[name]}`);
+      if (['block-events', 'page-events', 'site-storage', 'embeds', 'load'].includes(name) && !(args[name] || []).length) throw new PowersError(`the ${name} power needs ${({ 'block-events': 'the events it keeps from the site: @powers block-events mouseover keydown click(button.cancel)', 'page-events': 'the signals it sends: @powers page-events my-app-reset', 'site-storage': 'the keys: @powers site-storage local:my-key session:other-key cookie:name', embeds: 'where its videos come from: @powers embeds www.youtube.com/embed', load: 'the addresses it loads: @powers load https://example.com/api/feed?page={1-50}' })[name]}`);
       out.add(name);
     }
   }
@@ -242,11 +357,16 @@ function parsePowersWithArgs(values, mod = {}) {
 /**
  * `// @click words: selector` lines: what a mod with the click power may click, named in words the hold
  * shows, with the selector. Returns ["words: selector", …]; throws for one without words or with a selector
- * TRIF wouldn't take (escapes, the value attribute: as everywhere in the sandbox).
+ * TRIF wouldn't take (escapes, the value attribute: as everywhere in the sandbox). The words are the
+ * author's, inside TRIF's own sentence on the hold: without what hides or reorders text (mods.js unhidden),
+ * and CLICK_WORDS_MAX characters of them.
  */
+const CLICK_WORDS_MAX = 200;
 function parseClicks(values) {
+  const { unhidden } = require('./mods');
   return (values || []).map((v) => {
     const m = /^(.+?):\s+(.+)$/.exec(String(v).trim());
+    if (m) m[1] = unhidden(m[1], CLICK_WORDS_MAX);
     if (!m || !m[1].trim() || !m[2].trim()) throw new PowersError(`@click "${v}": say what it is, then a colon and its selector: // @click the play button: button.play`);
     const sel = m[2].trim();
     if (sel.includes('\\') || /\[\s*(?:[\w*-]*\|)?value\b|:(?:-webkit-)?autofill\b|[{};]/i.test(sel) || sel.length > 500) throw new PowersError(`@click "${v}": that selector isn't one TRIF takes (no \\ escapes, value attribute, :autofill, braces or semicolons)`);
@@ -372,4 +492,4 @@ function isSoft(key) {
   return !!(m && MENU[m[1]] && MENU[m[1]].soft);
 }
 
-module.exports = { siteLines, MENU, NAMES, PowersError, parsePowers, parsePowersWithArgs, parseClicks, parseEvents, parseMigrate, EMBEDS, BLOCKABLE, powerNeeds, powerInfo, isSoft, siteOf, sameSite, READS, factLine, factLines };
+module.exports = { siteLines, MENU, NAMES, PowersError, parsePowers, parsePowersWithArgs, parseClicks, parseEvents, parseMigrate, EMBEDS, BLOCKABLE, powerNeeds, powerInfo, isSoft, siteOf, sameSite, READS, factLine, factLines, checkLoad };

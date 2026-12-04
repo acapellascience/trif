@@ -4,7 +4,7 @@
 // stops the run with why, before the agent starts. Before 0.4.0 runs.js logged it and let the run go on, as if
 // no organization's settings were there. The real Runs, in this process, in a temp workspace, with a stand-in
 // `claude` (tests/phone-link-agent.js: no model, no paid call).
-const test = require('node:test');
+const test = require('./on-windows')(__filename);
 const assert = require('node:assert');
 const fs = require('fs');
 const { waitFor } = require('./fake-extension');

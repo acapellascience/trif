@@ -15,7 +15,8 @@
     "modes": "about file modes (600, 700), which do nothing on Windows: the profile folder's access list keeps other users out (docs/WINDOWS.md)",
     "runtime-posix": "about TRIF's own Node on macOS and Linux: fake .tar.gz archives whose node is a shell script (Windows' .zip: tests/runtime.test.js \"ensureRuntime on Windows: …\" elsewhere, and tests/windows-clean-machine.js for real)",
     "install-sh": "install.sh is for macOS and Linux and is checked with /bin/sh (Windows' install.ps1: tests/install-script.test.js \"installScriptWindows: …\", tests/windows-clean-machine.js)",
-    "fake-agent": "the stand-in agent is a #! script, which Windows can't start as a program (Windows' own runs: tests/windows-runs.test.js)"
+    "fake-agent": "the stand-in agent is a #! script, which Windows can't start as a program (Windows' own runs: tests/windows-runs.test.js)",
+    "posix-tools": "puts a file's time back exactly with the Mac's and Linux's /bin/cp -p and /usr/bin/touch -r, which Windows doesn't have"
   },
   "files": {
     "agent-keys.test.js": {
@@ -191,6 +192,19 @@
     "codex-managed.test.js": {
       "helper: Codex with an organization's requirements.toml on the computer: stopped before it starts, the card (why, on this computer); consent lets it go on, marked": "fake-agent",
       "helper: Codex with none of them: it runs, with no card": "fake-agent"
+    },
+    "guards-helper.test.js": {
+      "removing a phone drops what it said it allowed (synced-allowed.json), and only its own": "phone-link",
+      "a guide edited in place, the same size and its time put back, is replaced before the next run": "posix-tools"
+    },
+    "guards-phone.test.js": {
+      "no hint outlives its phone: rows no paired phone stands behind go when the sync starts, and a phone dropped with the computer's old key takes its rows with it": "phone-link"
+    },
+    "guards.test.js": {
+      "a paired phone's old pairing message, played again, doesn't close the pairing window": "phone-link"
+    },
+    "preflight-fail-closed.test.js": {
+      "*": "fake-agent"
     }
   }
 }

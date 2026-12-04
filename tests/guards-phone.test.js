@@ -4,7 +4,7 @@
 // tests/guards-helper.test.js. Here, against the real syncsession.js, held.js, history.js and the trash's
 // layout in a temp workspace, with a fake session (as tests/phone-sync-session.test.js): no network.
 
-const test = require('node:test');
+const test = require('./on-windows')(__filename);
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');

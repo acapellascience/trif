@@ -168,7 +168,7 @@ function sources({ dir = envVar('CLAUDE_MANAGED_DIR'), platform = process.platfo
   if (win) take('registry policy', `HKLM\\SOFTWARE\\${POLICY_KEY}`, registry('HKLM'), 'mdm');
   if (test && !win) take('MDM profile', path.join(base, PLIST), readPlist(path.join(base, PLIST)), 'mdm');
   else if (platform === 'darwin') {
-    for (const f of [path.join('/Library/Managed Preferences', user || '-', PLIST), path.join('/Library/Managed Preferences', PLIST)]) take('MDM profile', f, readPlist(f), 'mdm');
+    for (const f of [path.posix.join('/Library/Managed Preferences', user || '-', PLIST), path.posix.join('/Library/Managed Preferences', PLIST)]) take('MDM profile', f, readPlist(f), 'mdm');
   }
   // The files, merged (each of Windows' folders on its own).
   for (const b of bases) {

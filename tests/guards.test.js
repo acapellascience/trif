@@ -2,7 +2,7 @@
 // What TRIF holds to: holds, the load power, the code reading, go-to, image-variants, a run's copy, hidden
 // sites, field-reading CSS, page data, the phone link's pairing, and the box's promises.
 
-const test = require('node:test');
+const test = require('./on-windows')(__filename);
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');

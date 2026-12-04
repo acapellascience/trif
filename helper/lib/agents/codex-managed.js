@@ -69,7 +69,7 @@ function files({ dir = envVar('CODEX_MANAGED_DIR'), platform = process.platform,
 function profiles({ dir = envVar('CODEX_MANAGED_DIR'), platform = process.platform, user = safeUser() } = {}) {
   if (platform !== 'darwin') return [];
   if (dir) return [path.join(path.resolve(dir), PLIST)];
-  return [path.join('/Library/Managed Preferences', user || '-', PLIST), path.join('/Library/Managed Preferences', PLIST)];
+  return [path.posix.join('/Library/Managed Preferences', user || '-', PLIST), path.posix.join('/Library/Managed Preferences', PLIST)];
 }
 
 // (only comments and blank lines: nothing set)

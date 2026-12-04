@@ -619,6 +619,14 @@ Tim (12-03): "let's merge what we've done into windows". Local only, **never pus
   watchdog): all 15 files pass, 31 tests, 0 failures, none killed (capture-grant 1, cdp-page 1, clickjack 1, dictation 1, css 1, guards 1, inview 2, load-power 1, phone-link 1, phone-helper 2, phone 6, phone-window 3, rules 1, sandbox 4, skill 7).
 - **Not run on Windows**: the VM was off (and starting it isn't for a merge to do); no CI, since nothing here
   is pushed. The steps for it are below.
+- **First CI on it (12-04)**, after the push of a326592: windows.yml's unit tests failed on Node 18 (8) and
+  22 (9); tests.yml and windows-fence.yml passed. Fixed: the Mac's MDM profile paths in `codex-managed.js`
+  `profiles()` and `claude-managed.js` are `path.posix.join` (they had Windows' backslashes when a test asked
+  for the Mac's on Windows; the same paths on the Mac). Skipped on Windows (`tests/windows-skips.json`): three
+  0.4.0 guard tests that pair a phone through the stand-in keychain (`phone-link`), `preflight-fail-closed`
+  (`fake-agent`), and the guide-edited-in-place test, which uses `/bin/cp -p` and `/usr/bin/touch -r` (new
+  reason `posix-tools`). Node 22's one other failure, extension.test.js's single-page-site test, looked like
+  a timing flake (it passed on Node 18 in the same run).
 
 ### Before a Windows release
 

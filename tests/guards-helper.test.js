@@ -2,7 +2,7 @@
 // What the helper holds to: feeds, run scope, held combinations, prompts and logs, a run's request, phones'
 // hints, updates and its settings. tests/guards.test.js has more.
 
-const test = require('node:test');
+const test = require('./on-windows')(__filename);
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');

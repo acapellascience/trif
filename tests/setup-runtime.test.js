@@ -35,7 +35,7 @@ function serve(dir) {
   const src = `const http=require('http'),fs=require('fs'),path=require('path');
     const s=http.createServer((q,r)=>{const f=path.join(${JSON.stringify(dir)},path.basename(q.url));
       fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);r.end();}else{r.writeHead(200);r.end(d);}});});
-    s.listen(0,'127.0.0.1',()=>console.log(s.address().port));`;
+    s.listen(0,'127.0.0.1',()=>console.log(String(s.address().port)));`;
   const child = spawn(process.execPath, ['-e', src], { stdio: ['ignore', 'pipe', 'inherit'] });
   return new Promise((resolve) => child.stdout.once('data', (d) => resolve({ base: `http://127.0.0.1:${String(d).trim()}/`, stop: () => child.kill() })));
 }

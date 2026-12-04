@@ -6,6 +6,10 @@ rest, which goes under "### More" (and on the GitHub release). It's written for 
 `node scripts/release.js <version>` needs a section here for the version it releases, and stops when its
 summary is too long.
 
+## Unreleased
+
+- **Phone view**: the window no longer hops sideways for a moment when it's at its narrowest.
+
 ## 0.4.0
 
 - **TRIF on your phone.** The TRIF browser app is in beta on TestFlight (iPhone for now). Sync with phone

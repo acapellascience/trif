@@ -254,7 +254,13 @@ export async function fitPhoneWindow({ chrome, tabId, windowId, screen = null, h
     // a width it wouldn't take, as Chrome's minimum with its side panel, mustn't move the window either)
     if (before && BOUNDS.every((k) => before[k] === m.win[k])) { await keepAnchor(m); return m.size; }
     before = m.win;
-    await chrome.windows.update(windowId, want).catch((e) => log(`phone window: ${e?.message ?? e}`));
+    if (anchor != null) {
+      // (the width alone first, then the left edge from the width the browser gave: a left worked out from a width
+      // it refuses, as Chrome's minimum with its side panel, would move the window that much for a round or two)
+      await chrome.windows.update(windowId, { width: want.width }).catch((e) => log(`phone window: ${e?.message ?? e}`));
+      const got = await chrome.windows.get(windowId).catch(() => null);
+      if (got && finite(got.width)) await keepAnchor({ win: got });
+    } else await chrome.windows.update(windowId, want).catch((e) => log(`phone window: ${e?.message ?? e}`));
     // (the page takes the new size a moment later: until its size changes, or 15 looks)
     for (let i = 0; i < 15; i++) {
       const now = await pageSize(chrome, tabId);

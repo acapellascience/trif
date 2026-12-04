@@ -256,8 +256,16 @@ test('Send\'s note in TRIF: the picture saved for the site\'s runs, none without
     await sleep(800);
     assert.equal(await capture(stab, 'claude.ai'), null, 'Off: nothing of the page');
     await h.ask({ type: 'agentSite.set', site: 'claude.ai', level: 'look' });
-    const s = await capture(stab, 'claude.ai');
-    assert.equal(s.pictured, false);
+    // (a look that ran out of the reader's time before naming anything, the page just loaded on a slow runner (CI:
+    // "stopped after 176 ms", "no elements TRIF could name"), is looked again until one finishes; every look is
+    // checked: none pictured)
+    const looks = [];
+    const s = await waitFor('a look at the stand-in that finished', async () => {
+      const x = await capture(stab, 'claude.ai');
+      looks.push(x);
+      return x && !/TRIF stopped after \d+ ms/.test(x.note) && x;
+    }, 30000).catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(looks.at(-1))}`); });
+    assert.deepEqual(looks.map((x) => x && x.pictured), looks.map(() => false), 'never pictured, in any look');
     assert.match(s.note, /^No screenshot: this site is on TRIF's sensitive list, and TRIF never pictures those\.$/m);
     assert.match(s.note, /Author 1 /);
     assert.ok(!fs.existsSync(path.join(shots, 'claude.ai')) || !fs.readdirSync(path.join(shots, 'claude.ai')).length, 'no picture saved for it');

@@ -4,7 +4,7 @@
 // @description   Turns claude.ai into a TRIFbot: fills TRIF's request into the message box (you press Send), watches the reply and hands its code blocks to TRIF.
 // @match         https://claude.ai/*
 // @home          https://claude.ai/new
-// @version       1.0
+// @version       1.1
 // @harness       1
 // @slots         chat, robot, quick, project, watch
 // @conversation  ^/chat/[^/]+
@@ -24,7 +24,8 @@
 //     [data-cds="MessageAttachments"], each tile [data-testid="file-thumbnail"] or a [data-cds^="MessageAttachments…"]
 //     of its own (a PDF's shows only "PDF"); a picture-preview tile [class*="group/thumbnail"]; the Send
 //     button[aria-label="Send message"][data-testid="chat-input-send"], painted on a layer inside it
-//     ([data-cds-part="paint"]).
+//     ([data-cds-part="paint"]) until 12-10, since then on its own ::before (background: var(--fill)); the voice
+//     button[aria-label="Use voice mode"][data-testid="voice-mode-button"].
 //   - The person's messages [data-testid="user-message"]; a reply .font-claude-response (.font-claude-message before),
 //     marked data-is-streaming="true" while it's written, with "Stop response" meanwhile. Code blocks since 11-18:
 //     pre.code-block__code > code.language-js with a code of line numbers inside (the kit reads code without them).
@@ -83,9 +84,11 @@ function css({ pills, pageOnly }) {
     ${on}[data-trif-chip="${k}"] [data-cds-card-body]::after,
     ${on}[data-trif-chip="${k}"][class*="group/thumbnail"] > div:first-child::before { content: "${w}"; }`).join('');
   return words('', pills) + words(':root[data-trif-pageonly] ', pageOnly) + `
-    button[data-testid="chat-input-send"]:not(:disabled) [data-cds-part="paint"], button[aria-label*="voice" i] {
+    button[data-testid="chat-input-send"]:not(:disabled) [data-cds-part="paint"], button[aria-label*="voice" i],
+    button[data-testid="chat-input-send"]:not(:disabled):not([aria-disabled="true"])::before {
       background: #34d399 !important; background-color: #34d399 !important; border-color: transparent !important;
     }
+    button[data-testid="chat-input-send"]:not(:disabled):not([aria-disabled="true"]) { --fill: #34d399 !important; }
     button[data-testid="chat-input-send"]:not(:disabled), button[aria-label*="voice" i] { color: #04291c !important; }
     button[aria-label*="voice" i] svg { color: #04291c !important; }
     [data-trif-chip] [data-cds-card-body] { padding: 6px 14px !important; flex-direction: row !important; align-items: center !important; }

@@ -41,7 +41,7 @@ export const MODS_DIR = path.join(PHONE_DIR, 'mods');
 export const OUT = path.join(HERE, 'src', 'phone-files.js');
 
 /** Where the harness files were copied from: branch harness at this commit. */
-export const HARNESSES_FROM = { branch: 'harness', commit: '3b8651f03bfe2ad108e6d7e2476189409df8fdca' };
+export const HARNESSES_FROM = { branch: 'harness', commit: 'bc72a3f3e2a694cda46248e9736c67ecd4f23770' };
 
 /** The app's limit on a link's file, unpacked (FolderWatch.swift ModLinkInURL.maxSize). */
 export const MAX_BYTES = 256 * 1024;

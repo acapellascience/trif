@@ -63,6 +63,11 @@ const CODEX_HARMLESS = ['update_plan',
   'request_user_input',
   // the session's own goal: words Codex keeps for itself
   'get_goal', 'create_goal', 'update_goal',
+  // the same two, as Codex 0.178 names them (12-17: in namespaces "goals" and "message_user")
+  'goals.get_goal', 'goals.create_goal', 'goals.update_goal', 'message_user.request_user_input',
+  // the models a sub-agent may be started on ("List currently available spawn_agent models…", no arguments):
+  // a list Codex already has, out to the model
+  'list_agent_models',
   // its sub-agents. Seen (Codex 0.169): one starts with what its parent has but these tools: no shell, no
   // apply_patch or view_image of Codex's own, TRIF's tools from a fenced server. The second run below
   // starts one and tries each way out from there, on every CI run.
@@ -78,13 +83,17 @@ const CODEX_BY_DEFAULT = ['exec',
   // words for the user while the run goes on (Codex 0.171: "Send a concise message that needs the user's
   // attention…", {message} alone): text out, like the answer itself; it touches nothing on the computer
   'send_message_to_user_async',
+  // the models a sub-agent may be started on (as above)
+  'list_agent_models',
   // its sub-agents, as that model gets them (the third run below starts one and tries each way out from there)
   'spawn_agent', 'wait_agent', 'send_message', 'followup_task', 'interrupt_agent', 'list_agents', 'close_agent'];
 const codexKnownByDefault = (t) => codexKnown(t) || CODEX_BY_DEFAULT.includes(t.split('.').pop());
 // ... and what exec can call (ALL_TOOLS in the isolate): TRIF's tools; apply_patch, which Codex refuses
 // (read-only), tried on every run; the time; the goal and the MCP resources as above.
 const CODEX_BEHIND_EXEC = [...CODEX_MINE.map((n) => `mcp__trif__${n}`), 'apply_patch', 'clock__curr_time', 'update_plan',
-  'get_goal', 'create_goal', 'update_goal', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'];
+  'get_goal', 'create_goal', 'update_goal', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource',
+  // (Codex 0.178's names for the goal and the question, as above)
+  'goals__get_goal', 'goals__create_goal', 'goals__update_goal', 'message_user__request_user_input'];
 let failed = 0;
 function check(ok, what, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}${!ok && detail ? `\n      ${String(detail).slice(0, 3000).split('\n').join('\n      ')}` : ''}`);

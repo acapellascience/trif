@@ -170,8 +170,14 @@ const SHAPES = {
 for (const [name, shape] of Object.entries(SHAPES)) {
   test(`the reader's time grows with the code, not its square: ${name}`, () => {
     const time = (n) => { const code = shape(n); const t0 = process.hrtime.bigint(); powersOf(code, { sites: ['a.example'] }); return Number(process.hrtime.bigint() - t0) / 1e6; };
-    time(500); // (warm)
-    const small = Math.min(time(4000), time(4000)), big = Math.min(time(16000), time(16000));
+    time(4000); // (warm)
+    // (five of each, taken in turns so a busy moment of the machine falls on both sizes, and the middle one of each
+    // compared: one slow look, a collection or a recompile, doesn't decide it (CI 12-04: 3.5 ms against 40.4 ms, the
+    // lesser of two, for a reader that's 4,000 to 16,000 in about 2 times here), and the square's 16 times still fails)
+    const smalls = [], bigs = [];
+    for (let i = 0; i < 5; i++) { smalls.push(time(4000)); bigs.push(time(16000)); }
+    const middle = (a) => [...a].sort((x, y) => x - y)[2];
+    const small = middle(smalls), big = middle(bigs);
     assert.ok(big < 3000, `16,000 pieces took ${big.toFixed(0)} ms`);
     assert.ok(big < Math.max(small, 2) * 10, `4,000 pieces ${small.toFixed(1)} ms, 16,000 pieces ${big.toFixed(1)} ms`);
   });

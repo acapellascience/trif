@@ -32,7 +32,7 @@ switches stay as they were; in Safari, install the new TRIF.app (see Safari belo
 
 ## Install
 
-These steps install the latest release, **0.3.1**. GitHub's `main` branch is where work in progress
+These steps install the latest release, **0.4.0**. GitHub's `main` branch is where work in progress
 lands: it can have features the release doesn't (and new bugs), so don't install from a checkout of it
 unless you're working on TRIF.
 
@@ -45,10 +45,10 @@ unless you're working on TRIF.
    You don't need Node.js: this brings TRIF's own copy, kept in `~/.trif/runtime` and used only by
    TRIF (it doesn't change a Node you have, or your PATH). Already have Node 18 or newer?
    `npx timsrobot setup` does the same (npx asks once whether to install the package: type `y`). If you
-   were sent a file (`timsrobot-0.3.1.tgz`) instead, run this from the folder it's in (it needs Node):
+   were sent a file (`timsrobot-0.4.0.tgz`) instead, run this from the folder it's in (it needs Node):
 
    ```sh
-   npx --yes --package ./timsrobot-0.3.1.tgz trif setup
+   npx --yes --package ./timsrobot-0.4.0.tgz trif setup
    ```
 
    This creates `~/.trif` (your mods live in `~/.trif/sites`) and connects it to Chrome. It's safe to run

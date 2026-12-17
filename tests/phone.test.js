@@ -53,10 +53,11 @@ function fakeWindow({ frame, win, stale, lag, refuse = false, minWidth = 0, x = 
   let page = { ...stale };
   let since = 0;
   const updates = [];
+  const after = []; // the window after each update
   const chrome = {
     windows: {
       get: async () => ({ ...w }),
-      update: async (id, b) => { updates.push(b); if (refuse) return { ...w }; Object.assign(w, b); if (w.width < minWidth) w.width = minWidth; since = 0; return { ...w }; },
+      update: async (id, b) => { updates.push(b); if (!refuse) { Object.assign(w, b); if (w.width < minWidth) w.width = minWidth; since = 0; } after.push({ ...w }); return { ...w }; },
     },
     scripting: {
       executeScript: async () => {
@@ -66,7 +67,7 @@ function fakeWindow({ frame, win, stale, lag, refuse = false, minWidth = 0, x = 
     },
     ...(sidePanel ? { sidePanel } : {}),
   };
-  return { chrome, w, updates };
+  return { chrome, w, updates, after };
 }
 
 test('fitPhoneWindow: the page area is the phone\'s, also when the page still says its old window\'s size for a while', async () => {
@@ -103,7 +104,7 @@ test('fitPhoneWindow widthOnly: the window grows on the page\'s side, the panel 
   // Chrome, panel on the right (no getLayout: Chrome's default side): the left edge moves out by the 76 px
   let b = fakeWindow({ frame: { width: 450, height: 87 }, win: moved, stale: { w: 326, h: 613 }, lag: 0, sidePanel: {} });
   assert.deepEqual(await fit(b), { w: 402, h: 613 });
-  assert.deepEqual(b.updates, [{ width: 852, left: 224 }]);
+  assert.deepEqual(b.updates, [{ width: 852 }, { left: 224 }], 'the width, then the left edge from the width it got');
   assert.equal(b.w.left + b.w.width, 300 + 776, 'the right edge, the panel\'s, where it was');
   // ... and in when the panel is made narrower
   b = fakeWindow({ frame: { width: 336, height: 87 }, win: moved, stale: { w: 440, h: 613 }, lag: 0, sidePanel: { getLayout: async () => ({ side: 'right' }) } });
@@ -116,7 +117,7 @@ test('fitPhoneWindow widthOnly: the window grows on the page\'s side, the panel 
   // Firefox (no sidePanel): the side from where the page starts in its window
   b = fakeWindow({ frame: { width: 450, height: 87 }, win: moved, stale: { w: 326, h: 613 }, lag: 0, x: 0 });
   await fit(b);
-  assert.deepEqual(b.updates, [{ width: 852, left: 224 }], 'sidebar on the right');
+  assert.deepEqual(b.updates, [{ width: 852 }, { left: 224 }], 'sidebar on the right');
   b = fakeWindow({ frame: { width: 450, height: 87 }, win: moved, stale: { w: 326, h: 613 }, lag: 0, x: 450 });
   await fit(b);
   assert.deepEqual(b.updates, [{ width: 852 }], 'sidebar on the left');
@@ -124,6 +125,11 @@ test('fitPhoneWindow widthOnly: the window grows on the page\'s side, the panel 
   b = fakeWindow({ frame: { width: 386, height: 87 }, win: { left: 100, top: 25, width: 792, height: 837 }, stale: { w: 406, h: 750 }, lag: 0, minWidth: 792, sidePanel: {} });
   assert.deepEqual(await fit(b), { w: 406, h: 750 });
   assert.deepEqual([b.w.left, b.w.width], [100, 792]);
+  // ... not even for a moment (CI 12-04: asked for 788 at left 44, Chrome kept 792 but took the left, the window
+  // 4 px over for two rounds, ~3 s, until the last round moved it back)
+  assert.ok(b.updates.length > 0, 'it asked');
+  assert.deepEqual(b.after.map((x) => [x.left, x.width]), b.after.map(() => [100, 792]), `no update moved it: ${JSON.stringify(b.updates)}`);
+  assert.ok(b.updates.every((u) => !('left' in u) || u.left === 100), `no left that assumed the refused width: ${JSON.stringify(b.updates)}`);
 });
 
 test('fitPhoneWindow in an ordinary window: the side panel measured as part of the frame; widthOnly; the browser\'s minimum', async () => {

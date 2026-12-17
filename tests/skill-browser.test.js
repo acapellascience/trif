@@ -188,13 +188,21 @@ test('the skill\'s page scripts in a real page: try-style, try-boxed, record, sw
 
     await t.test('download: the mod saved by the browser, and TRIF\'s import takes the file as the checker said', async () => {
       await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads, eventsEnabled: true });
+      // (the file shows before Chrome has written it: CI read it empty. Read once Chrome says the download is complete)
+      const begun = new Map(); // guid -> suggested file name
+      const done = new Set();  // names of downloads Chrome finished
+      browser.cdp.on((m) => {
+        if (m.method === 'Browser.downloadWillBegin') begun.set(m.params.guid, m.params.suggestedFilename);
+        if (m.method === 'Browser.downloadProgress' && m.params.state === 'completed') done.add(begun.get(m.params.guid));
+      });
       const mod = '// ==WebMod==\n// @name        Calm feed\n// @description Hides promoted posts in the feed\n// @match       http://127.0.0.1/*\n// @style\n// @risk        1 hides promoted posts, so their ad impressions never report\n// ==/WebMod==\n{ "filter": [{ "items": "[data-testid=cellInnerDiv]", "hideIfText": "Promoted" }] }\n';
       assert.match(await paste(page, script('download.js')), /download ready/);
       const r = await page.evaluate(`__trifDownload('calm-feed.js', ${JSON.stringify(mod)})`);
       assert.equal(r.saved, true);
       const file = path.join(downloads, 'calm-feed.js');
       const end = Date.now() + 10000;
-      while (!fs.existsSync(file) && Date.now() < end) await page.waitForTimeout(100);
+      while (!(done.has('calm-feed.js') && fs.existsSync(file)) && Date.now() < end) await page.waitForTimeout(100);
+      assert.ok(done.has('calm-feed.js'), `Chrome finished the download: ${JSON.stringify([...begun.values()])}`);
       assert.equal(fs.readFileSync(file, 'utf8'), mod);
       await assert.rejects(page.evaluate('__trifDownload("x.js", "alert(1)")'), /isn't a mod/);
       const home = fs.mkdtempSync(path.join(os.tmpdir(), 'trif-skill-ws-'));

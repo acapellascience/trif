@@ -237,6 +237,19 @@ Certifications (tick all three; all true):
 
 ## Test instructions (dashboard: "Test instructions" field)
 
+The dashboard has one "Additional instructions" box, 500 characters at most (12-04). Paste this (494):
+
+```
+Needs TRIF's helper (macOS/Linux); no AI account needed:
+1. In a terminal: curl -fsSL https://timsrobot.com/install.sh | sh
+2. On the TRIF setup tab: "Open TRIF's Chrome settings", turn on Allow User Scripts.
+3. Under Tim's mods, tick Google, click "Add these".
+4. Search on google.com, click the TRIF icon, "Fix google.com", Allow. Switch on Oppish: results turn to Oppish.
+No-install demo: timsrobot.com, "Try the demo". More steps: github.com/acapellascience/trif/blob/main/CHROMEWEBSTORE.md
+```
+
+The full steps, which that box links to:
+
 ```
 TRIF needs a small helper program on the computer (macOS or Linux). Without it the extension only shows its setup page. The main path below needs no AI account and takes about 3 minutes. A live demo of the side panel (no install) is on https://timsrobot.com: "Try the demo" on the right edge.
 

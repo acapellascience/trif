@@ -628,19 +628,54 @@ Tim (12-03): "let's merge what we've done into windows". Local only, **never pus
   reason `posix-tools`). Node 22's one other failure, extension.test.js's single-page-site test, looked like
   a timing flake (it passed on Node 18 in the same run).
 
+### Merge of main and a VM pass (12-17)
+
+- **Merge**: origin/main (e92c0501: 0.4.0's last commits and feeds, the phone-view CI fixes and fitPhoneWindow,
+  the Web Store test steps, /phone's words, Claude harness 1.1) into `windows` as ba28f15f, no conflicts.
+  Mac unit tests 1429: 1393 pass, 0 fail, 36 skipped. Pushed (Tim 12-17).
+- **CI**: windows.yml green; windows-fence.yml's `run-codex` failed on Codex 0.178 (not the merge): it names
+  the goal tools `goals.*` and `request_user_input` `message_user.*` (behind exec `goals__*`,
+  `message_user__*`), and has a new `list_agent_models` (no arguments, lists the models a sub-agent may use).
+  `tests/windows-run.js` now knows those names (9ca943f0); every check that tries a way out still runs and
+  passed. tests.yml's macOS unit job failed once on a timing flake in extension.test.js ("mods that break";
+  5 of 5 locally, not touched by `windows`) and passed on 9ca943f0.
+- **The VM (UTM, Windows 11 ARM64, Node 26.15, over SSH: elevated)**:
+  - It booted to "Your device ran into a problem and couldn't be repaired" (its 12-10 stop wasn't clean):
+    Enter, Continue boots. Automatic repair is off now (`bcdedit bootstatuspolicy ignoreallfailures`,
+    `recoveryenabled No`), and so are automatic updates (`NoAutoUpdate` policy, wuauserv disabled), so a
+    week's updates don't start on a test boot.
+  - The VM's QEMU stopped twice under load (no crash report, no bugcheck in Windows: power-loss events),
+    with the Mac's swap at 8 GB and its RAM 35–40% free; at `--test-concurrency=1` it held.
+  - **Unit tests** (`node --test --test-concurrency=1`, 11.9 min): 1429 tests, 1197 pass, 2 fail, 230
+    skipped. The 2 are report.test.js's, as on 12-10 (the user `trif` scrubs the word TRIF).
+  - **`windows-managed-probe.js`** (plain): VERDICT all true (5 of 5). SSH's session is elevated, and a
+    limited token (runas /trustlevel, an S4U task at RunLevel Limited) still came up at High integrity, so
+    "nothing TRIF can't read as this user" is shown only for an administrator: run it once in an ordinary
+    PowerShell.
+  - **Stopped there**: the Mac's free disk fell from 43 GB to 15 GB during the session (the VM's disk grew
+    ~5 GB, swap ~5 GB, the rest elsewhere on the Mac), so the `--admin` probe (it needs Claude Code
+    installed), `windows-clean-machine.js --safe` and `windows-browser.js` (Chrome for Testing, Edge) weren't
+    run. Each is one command over SSH once there's room (WINDOWS-VM.md).
+
 ### Before a Windows release
 
 1. **History before pushing: done (12-03, Tim: flatten).** The two merges are now one commit, d98463c, whose
    parents are `origin/windows` and `release-0.4.0`, with the same tree. No commit of windows-security is in
    `windows`' history, and none of the review's files is in any commit of it. The old history is on the local
    branch `windows-full-history`: never push it. `windows` itself still waits until 0.4.0 is out (it carries
-   0.4.0's unreleased fixes).
+   0.4.0's unreleased fixes). **Pushed since** (0.4.0 is out); main merged in again 12-17 (below).
 2. **Tim approves `docs/WINDOWS-STRINGS.md`**. 3c–3f are 0.4.0's settled words now (docs/CODEX-ORG-STRINGS.md
    D1–D4); the rest still waits, README's Windows section among them.
 3. **One full pass in the VM**: the unit tests (steps below), then `docs/WINDOWS.md` "Trying it on a Windows
    11 ARM VM", in Chrome and in Edge, with the organization-settings probe (steps below).
-4. **CI on Windows** once it may be pushed: windows.yml (Node 18 and 22, clean-machine, the browser in
-   Chrome and Edge) and windows-fence.yml on this merge. Nothing since aba567d has run there.
+   **12-17, over SSH (UTM VM, 9ca943f0)**: unit tests done (1197 pass, 2 fail: the two report tests, the VM's
+   user being named `trif`; 230 skipped); the plain org-settings probe done (VERDICT all true, but elevated:
+   see below). **Not done** (the Mac's disk fell to 15 GB): the `--admin` probe, `windows-clean-machine.js
+   --safe`, `windows-browser.js` in Chrome and Edge. What's left by hand: loop-prompts/WINDOWS-VM.md
+   "Tim's pass (12-17)".
+4. **CI on Windows: done (12-17).** windows.yml (Node 18 and 22, smoke, clean-machine, the browser in
+   Chrome and Edge), windows-fence.yml and tests.yml all green at 9ca943f0 (run 50142425562, 50142425378,
+   50142425260).
 5. What's new in 0.4.0, checked for Windows:
    - **The phone link and sync**: the Windows announcer (trif-dnssd.exe, the same `_trif._tcp` record) and the
      firewall note came with the merge unchanged; 0.4.0's later phone-link changes (sync caps, the approval
@@ -655,10 +690,12 @@ Tim (12-03): "let's merge what we've done into windows". Local only, **never pus
      Windows section says Load unpacked.
    - **No-Node install**: install.ps1 and its site route are in; `site/src/install-windows.js` is `null` until
      the Windows release runs release.js, so `/install.ps1` is a 404 until that release's site deploy (as
-     `/install.sh` is until 0.4.0's). The clean-machine CI job and the VM's `--safe` pass were last run at
-     aba567d, before this merge: run both again.
+     `/install.sh` is until 0.4.0's). The clean-machine CI job passed again 12-17 (9ca943f0, x64 runner);
+     the VM's `--safe` pass (ARM) is still to run.
    - **Org settings**: 0.4.0's Codex checks (`/etc/codex/*`, the Mac's MDM keys) and Windows' (ProgramData,
-     `~\.codex`) are one module now; the real-Windows probe (`tests/windows-managed-probe.js`) hasn't run yet.
+     `~\.codex`) are one module now; the real-Windows probe (`tests/windows-managed-probe.js`): its plain
+     run passed in the VM 12-17 (as an elevated SSH user, so "nothing unreadable" wants an ordinary
+     PowerShell too); `--admin` (needs Claude Code installed in the VM) still to run.
    - **Open models** are no longer "experimental" in 0.4.0; on Windows their chats stay off
      (`WINDOWS_RUN_AGENTS`), as before. Tim decides whether that holds for the Windows release.
    - **The site**: `/windows` is still the waitlist; it and the home page's lines need the Windows release's

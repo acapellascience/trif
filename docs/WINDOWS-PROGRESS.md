@@ -683,7 +683,32 @@ over SSH (elevated). Logs in the VM's home folder; details in loop-prompts/WINDO
 - **Seen, not fixed**: `held.js` `saveSeen` renames `seen.json.<pid>.tmp` over `seen.json`; two helpers
   starting together in one home (Chrome and Edge at login) got `EPERM` on Windows ("ERROR held mods") and
   left the .tmp. A Windows secondary helper's log line names `\\.\pipe\trif-none` (`ws.sock`, the CLI's
-  nobody-name) instead of the primary's pipe.
+  nobody-name) instead of the primary's pipe. (Fixed since: next section.)
+
+### Fixed after the 12-23 VM run (on the Mac; check in the VM next time)
+
+- **seen.json from two helpers at once**: `held.js`'s whole-file writes (seen.json, held.json, allowed.json,
+  .ran copies, a rejected change put back) go through `platform.replaceFile`: the .tmp renamed with
+  `renameRetry` (EPERM/EBUSY/EACCES retried for up to ~2 s on Windows), and taken away if the rename still
+  fails. Unit test: a rename that meets the other helper's write (simulated EPERM), one that never goes
+  through, and three real processes writing at once. Other temp-then-rename writers in helper/lib (history,
+  sitecombos, update, origins, ...) are unchanged. **VM**: start Chrome and Edge together (or two
+  FakeExtension helpers in one home): no "ERROR held mods", no `seen.json.*.tmp` left in `~\.trif`.
+- **The secondary's log line** names the pipe in helper.pipe (`ws.sock` is read once, when the workspace is
+  made, and is trif-none when both start before either has written it). Unit test: two helpers started
+  together (fails without the fix). **VM**: the same two-browser start: the line says `\\.\pipe\trif-<hex>`.
+- **agent-tools.test.js "claude: a run has exactly TRIF's tools"** starts Claude Code as the helper does
+  (`spawnable`: npm's claude.cmd through cmd.exe; `killTree` to stop it; Windows' own variables such as
+  SystemRoot passed on). Passes on the Mac. **VM**: run it alone; it may then fail on the tool list itself
+  (this test gives no `fence`, so it asks for the Mac's tools, Bash included): if so, that's for the test to
+  ask the Windows list, not a spawn problem.
+- **windows-browser.js** waits up to 120 s for helper.pipe (`--helper-wait <s>`), saying every 30 s whether a
+  helper has started, and no longer asks the service worker to `connectNative` when a helper has started
+  (helper.log or a helper-<pid>.pipe there): that started the competing helper. **VM**: one Chrome for
+  Testing run; a slow start should now pass, with "(no helper.pipe after 30 s; a helper has started)".
+- **windows-managed-probe.js --admin** finds Claude Code without `--claude`: from `where claude`'s
+  claude.cmd, the exe npm put beside it (`node_modules\@anthropic-ai\claude-code\bin\claude.exe`). **VM**:
+  run `--admin` without `--claude`; its "claude.exe" line should name that exe.
 
 ### Before a Windows release
 

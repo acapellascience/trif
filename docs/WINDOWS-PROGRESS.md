@@ -657,6 +657,34 @@ Tim (12-03): "let's merge what we've done into windows". Local only, **never pus
     installed), `windows-clean-machine.js --safe` and `windows-browser.js` (Chrome for Testing, Edge) weren't
     run. Each is one command over SSH once there's room (WINDOWS-VM.md).
 
+### The VM checks over SSH (12-22/23)
+
+`windows` af68244a (main unchanged since 12-10, so nothing to merge). UTM VM, Windows 11 ARM64, Node 26.15,
+over SSH (elevated). Logs in the VM's home folder; details in loop-prompts/WINDOWS-VM.md.
+
+- **`windows-managed-probe.js --admin`** with Claude Code 2.1.357 (npm, not logged in): VERDICT 11/11 true.
+  Pass `--claude <...\claude-code\bin\claude.exe>`: npm puts only `claude`/`claude.cmd` shims on PATH, and
+  the probe's `where claude` looks for an .exe. (npm 11.21 also needs `--allow-scripts=@anthropic-ai/claude-code`
+  or Claude Code's postinstall doesn't run and there's no claude.exe.)
+- **`windows-clean-machine.js --safe`** (ARM64): 67 PASS, all passed.
+- **`windows-browser.js`**, Chrome for Testing 159 (win64, emulated on ARM): passed (19 PASS) on its second
+  full run. The run before failed 4 checks: the browser's helper started 46 s after Chrome (27 s in the
+  passing run), past the test's 30 s wait for helper.pipe; the test's diagnostic `connectNative` then started
+  a second helper, which took the pipe with a port that never says hello. A slow VM, not TRIF; but the
+  diagnostic turns one slow start into four failures (a test to harden some day).
+- **`windows-browser.js --browser edge`**, the VM's Edge 158 (ARM64): 19 PASS. Edge's details page has the
+  "Allow User Scripts" switch.
+- **Unit tests** (`--test-concurrency=1`): cut off at ~17 min when macOS quit UTM (twice this session:
+  `CacheDeleteAppContainerCaches` terminates UTM when the Mac is near 20 GB free; keep it above ~25 GB).
+  Partial: 443 pass, 6 fail, 37 skipped. `agent-tools.test.js` "claude: a run has exactly TRIF's tools" now
+  runs (Claude Code is installed) and fails with `spawn EINVAL`: it spawns `claude.cmd` directly, which Node
+  refuses on Windows (the helper's `spawnable` goes through cmd.exe): the test isn't Windows-aware. The
+  other five (agents.test.js, claude-managed.test.js) passed rerun alone: load. To do: one full run.
+- **Seen, not fixed**: `held.js` `saveSeen` renames `seen.json.<pid>.tmp` over `seen.json`; two helpers
+  starting together in one home (Chrome and Edge at login) got `EPERM` on Windows ("ERROR held mods") and
+  left the .tmp. A Windows secondary helper's log line names `\\.\pipe\trif-none` (`ws.sock`, the CLI's
+  nobody-name) instead of the primary's pipe.
+
 ### Before a Windows release
 
 1. **History before pushing: done (12-03, Tim: flatten).** The two merges are now one commit, d98463c, whose
@@ -670,9 +698,9 @@ Tim (12-03): "let's merge what we've done into windows". Local only, **never pus
    11 ARM VM", in Chrome and in Edge, with the organization-settings probe (steps below).
    **12-17, over SSH (UTM VM, 9ca943f0)**: unit tests done (1197 pass, 2 fail: the two report tests, the VM's
    user being named `trif`; 230 skipped); the plain org-settings probe done (VERDICT all true, but elevated:
-   see below). **Not done** (the Mac's disk fell to 15 GB): the `--admin` probe, `windows-clean-machine.js
-   --safe`, `windows-browser.js` in Chrome and Edge. What's left by hand: loop-prompts/WINDOWS-VM.md
-   "Tim's pass (12-17)".
+   see below). **12-23 (af68244a)**: the `--admin` probe, `windows-clean-machine.js --safe`, and
+   `windows-browser.js` in Chrome for Testing and Edge all passed (above); a second full unit run was cut
+   off. What's left by hand: loop-prompts/WINDOWS-VM.md "Tim's pass (12-17)".
 4. **CI on Windows: done (12-17).** windows.yml (Node 18 and 22, smoke, clean-machine, the browser in
    Chrome and Edge), windows-fence.yml and tests.yml all green at 9ca943f0 (run 50142425562, 50142425378,
    50142425260).
@@ -691,11 +719,11 @@ Tim (12-03): "let's merge what we've done into windows". Local only, **never pus
    - **No-Node install**: install.ps1 and its site route are in; `site/src/install-windows.js` is `null` until
      the Windows release runs release.js, so `/install.ps1` is a 404 until that release's site deploy (as
      `/install.sh` is until 0.4.0's). The clean-machine CI job passed again 12-17 (9ca943f0, x64 runner);
-     the VM's `--safe` pass (ARM) is still to run.
+     the VM's `--safe` pass (ARM) passed 12-23.
    - **Org settings**: 0.4.0's Codex checks (`/etc/codex/*`, the Mac's MDM keys) and Windows' (ProgramData,
      `~\.codex`) are one module now; the real-Windows probe (`tests/windows-managed-probe.js`): its plain
      run passed in the VM 12-17 (as an elevated SSH user, so "nothing unreadable" wants an ordinary
-     PowerShell too); `--admin` (needs Claude Code installed in the VM) still to run.
+     PowerShell too); `--admin` passed in the VM 12-23 (11/11, Claude Code 2.1.357).
    - **Open models** are no longer "experimental" in 0.4.0; on Windows their chats stay off
      (`WINDOWS_RUN_AGENTS`), as before. Tim decides whether that holds for the Windows release.
    - **The site**: `/windows` is still the waitlist; it and the home page's lines need the Windows release's

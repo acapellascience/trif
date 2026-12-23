@@ -24,7 +24,8 @@
 // unless given --yes-this-computer. Options: --headful (a window, not headless), --unicode (the scratch
 // profile folder has a space, letters outside ASCII and a % in its name), --browser edge|brave with --bin
 // <its program> (another Chromium browser, set up as `trif setup --browser <it>` does: its own registry
-// key). Prints PASS/FAIL per check (INFO for what only informs); exits 1 if anything failed.
+// key), --helper-wait <seconds> (how long the helper may take to start: 120). Prints PASS/FAIL per check
+// (INFO for what only informs); exits 1 if anything failed.
 
 const fs = require('fs');
 const os = require('os');
@@ -53,6 +54,8 @@ if (process.env.GITHUB_ACTIONS !== 'true' && !process.argv.includes('--yes-this-
   process.exit(2);
 }
 const HEADFUL = process.argv.includes('--headful');
+// How long the browser's helper may take to name its pipe (--helper-wait <seconds>; default 120).
+const HELPER_WAIT_S = Number(arg('--helper-wait')) > 0 ? Number(arg('--helper-wait')) : 120;
 const UNICODE = process.argv.includes('--unicode');
 
 let failed = 0;
@@ -188,10 +191,25 @@ class Cdp {
       return targetInfos.find((t) => t.type === 'service_worker' && t.url.startsWith(`chrome-extension://${EXTENSION_ID}/`));
     }, 30000);
     check(!!worker, `the extension loaded: its service worker runs (${worker ? worker.url : 'none'})`, tail(chromeLog));
-    const pipe = await waitFor(() => { try { return fs.readFileSync(path.join(home, 'helper.pipe'), 'utf8').trim(); } catch { return null; } }, 30000);
+    // The helper can take its time: in a slow VM (emulated Chrome on ARM) it started 46 s after Chrome did
+    // (12-23). So up to HELPER_WAIT_S, saying so every 30 s.
+    const helperLog = path.join(privateDir, 'helper.log');
+    // (whether a helper ran: its log, or a helper-<pid>.pipe of its own; the scratch profile had neither)
+    const helperRan = () => fs.existsSync(helperLog) || fs.readdirSync(home).some((n) => /^helper-\d+\.pipe$/.test(n));
+    const waitStart = Date.now();
+    let said = 0;
+    const pipe = await waitFor(() => {
+      const secs = Math.floor((Date.now() - waitStart) / 1000);
+      if (secs >= 30 * (said + 1)) { said++; console.log(`      (no helper.pipe after ${secs} s; ${helperRan() ? 'a helper has started' : 'no helper has started yet'})`); }
+      try { return fs.readFileSync(path.join(home, 'helper.pipe'), 'utf8').trim(); } catch { return null; }
+    }, HELPER_WAIT_S * 1000);
     const startedByBrowser = check(!!pipe && /^\\\\\.\\pipe\\trif-[0-9a-f]{32}$/.test(pipe), 'the browser started the helper (registry key -> manifest -> trif-host.bat): helper.pipe names its pipe',
-      `helper.pipe: ${pipe}\n--- chrome.log\n${tail(chromeLog)}\n--- helper.log\n${tail(path.join(privateDir, 'helper.log'))}`);
-    if (worker && !startedByBrowser) {
+      `helper.pipe: ${pipe} (after ${Math.round((Date.now() - waitStart) / 1000)} s)\n--- chrome.log\n${tail(chromeLog)}\n--- helper.log\n${tail(helperLog)}`);
+    if (worker && !startedByBrowser && helperRan()) {
+      // A helper started but named no pipe: its log (above) says why. Not connectNative here: that would
+      // start a second helper, which takes helper.pipe and fails every check after this one.
+      console.log('      (a helper started but named no pipe: not asking the service worker, which would start another)');
+    } else if (worker && !startedByBrowser) {
       // What the extension itself says went wrong (its service worker's console has it too).
       try {
         const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: worker.targetId, flatten: true });

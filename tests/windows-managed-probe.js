@@ -76,7 +76,11 @@ if (!clean) { console.error('windows-managed-probe --admin: a policy is already 
 const bin = (() => {
   const i = process.argv.indexOf('--claude');
   if (i > 0) return process.argv[i + 1];
-  try { return execFileSync('where.exe', ['claude'], { encoding: 'utf8' }).split(/\r?\n/).find((l) => /\.exe$/i.test(l.trim())).trim(); } catch { return ''; }
+  let found = [];
+  try { found = execFileSync('where.exe', ['claude'], { encoding: 'utf8' }).split(/\r?\n/).map((l) => l.trim()).filter(Boolean); } catch { return ''; }
+  // (npm puts only claude/claude.cmd shims on PATH: the exe they start is in the package beside them)
+  const npmExe = (cmd) => path.join(path.dirname(cmd), 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+  return found.find((l) => /\.exe$/i.test(l)) || found.filter((l) => /\.cmd$/i.test(l)).map(npmExe).find((f) => fs.existsSync(f)) || '';
 })();
 if (!bin) { console.error('--claude <path to claude.exe>: not found on PATH'); process.exit(2); }
 say('claude.exe', `${bin} (${spawnSync(bin, ['--version'], { encoding: 'utf8' }).stdout.trim()})`);

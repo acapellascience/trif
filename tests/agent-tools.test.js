@@ -17,6 +17,7 @@ const claude = require('../helper/lib/agents/claude');
 const codex = require('../helper/lib/agents/codex');
 const { findExecutable } = require('../helper/lib/agents/util');
 const agents = require('../helper/lib/agents');
+const { spawnable, killTree } = require('../helper/lib/platform');
 const { tempDir } = require('./fake-extension');
 
 const dirs = () => [...new Set([...(process.env.PATH || '').split(path.delimiter), ...agents.defaultDirs()])].filter(Boolean);
@@ -44,18 +45,26 @@ test('claude: a run has exactly TRIF\'s tools', { skip: !claudeBin && 'Claude Co
   fs.mkdirSync(agentDir);
   const c = claude.command({ bin: claudeBin, prompt: 'hi', agentDir, ...limits });
   for (const f of c.files) fs.writeFileSync(f.path, f.content);
-  const env = { HOME: os.homedir(), USER: os.userInfo().username, PATH: dirs().join(path.delimiter), TERM: 'dumb',
+  // (Windows: what a program there needs to start at all, from this process's own)
+  const winEnv = process.platform === 'win32' ? Object.fromEntries(['SystemRoot', 'SYSTEMROOT', 'windir', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
+    .filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])) : {};
+  const env = { ...winEnv, HOME: os.homedir(), USER: os.userInfo().username, PATH: dirs().join(path.delimiter), TERM: 'dumb',
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: 'placeholder' }; // a closed port: no model
   const tools = await new Promise((resolve, reject) => {
-    const child = spawn(c.file, c.args, { cwd: limits.workspace, env, stdio: ['pipe', 'pipe', 'ignore'] });
+    // As the helper starts a run (runs.js): on Windows npm's claude.cmd goes through cmd.exe, which Node
+    // won't start on its own (spawn EINVAL), and a stop ends cmd.exe's children too (taskkill /T).
+    const s = spawnable(c.file, c.args, { env });
+    const child = spawn(s.file, s.args, { cwd: limits.workspace, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, ...s.options });
+    const stop = () => killTree(child, 'SIGKILL', { env });
+    child.on('error', reject);
     let buf = '';
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('no init message from Claude Code')); }, 60000);
+    const timer = setTimeout(() => { stop(); reject(new Error('no init message from Claude Code')); }, 60000);
     child.stdout.on('data', (d) => {
       buf += d;
       for (const line of buf.split('\n')) {
         let m;
         try { m = JSON.parse(line); } catch { continue; }
-        if (m.type === 'system' && m.subtype === 'init') { clearTimeout(timer); child.kill('SIGKILL'); resolve(m.tools); return; }
+        if (m.type === 'system' && m.subtype === 'init') { clearTimeout(timer); stop(); resolve(m.tools); return; }
       }
     });
     child.stdin.end('hi');

@@ -1640,7 +1640,9 @@ function stopSecondaryChecks() {
 function startSecondaryChecks() {
   if (secondaryTimer) return;
   state.role = 'secondary';
-  logger.info(`another helper is already serving ${ws.sock} (another browser or Chrome profile); this one serves ${ws.ownSock} for its own browser's agent runs and \`trif --browser\``);
+  // (Windows: the pipe helper.pipe names; ws.sock there is only the CLI's name for "nobody")
+  const serving = (PIPES && pipes.primaryPipe(ws.home)) || ws.sock;
+  logger.info(`another helper is already serving ${serving} (another browser or Chrome profile); this one serves ${ws.ownSock} for its own browser's agent runs and \`trif --browser\``);
   let busy = false;
   secondaryTimer = setInterval(async () => {
     if (busy || state.shuttingDown) return;

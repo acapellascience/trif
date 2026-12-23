@@ -123,7 +123,24 @@ function renameRetry(from, to, { platform = process.platform, tries = 20, delayM
   }
 }
 
+/**
+ * Writes `data` to `file` whole: to <file>.<pid>.tmp, then renamed over it (renameRetry: on Windows a rename
+ * over a file another helper is replacing or reading at that moment fails with EPERM for a moment, seen with
+ * Chrome's and Edge's helpers starting together in one home). If it still fails, the .tmp is taken away and
+ * the error thrown: `file` is the last whole version, never a half-written one.
+ */
+function replaceFile(file, data, { platform = process.platform, tries, delayMs, rename } = {}) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, data);
+    renameRetry(tmp, file, { platform, tries, delayMs, rename });
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch { /* not made, or renamed after all */ }
+    throw e;
+  }
+}
+
 /** The node program's file name: node.exe on Windows. */
 function nodeExeName(platform = process.platform) { return isWindows(platform) ? 'node.exe' : 'node'; }
 
-module.exports = { isWindows, panelRunsOff, panelLoginOff, WINDOWS_RUN_AGENTS, spawnable, cmdQuote, killTree, systemExe, openUrl, renameRetry, nodeExeName };
+module.exports = { isWindows, panelRunsOff, panelLoginOff, WINDOWS_RUN_AGENTS, spawnable, cmdQuote, killTree, systemExe, openUrl, renameRetry, replaceFile, nodeExeName };

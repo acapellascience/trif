@@ -56,6 +56,7 @@ const { within, ignoresCase } = require('./pathcheck');
 const { powersOf, modSites } = require('./powers');
 const { isSoft } = require('./boxpowers');
 const sites = require('./sitecombos');
+const { replaceFile } = require('./platform');
 
 // powersOf reads every mod's code on each sync; a big mod takes a few hundred ms, so by hash.
 const cache = new Map();
@@ -260,9 +261,7 @@ function saveRan(home, m) {
   try {
     const f = ranFile(home, m.id);
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    const tmp = `${f}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, m.text ?? m.code); // (a rules mod's own text, not the code TRIF makes of it)
-    fs.renameSync(tmp, f);
+    replaceFile(f, m.text ?? m.code); // (a rules mod's own text, not the code TRIF makes of it)
   } catch { /* the waiting version just won't have the old one running beside it */ }
 }
 /** The text of the version of a mod TRIF last let run (seen.json's), or null. */
@@ -285,9 +284,7 @@ function loadJson(file) {
 }
 function saveJson(file, obj) {
   if (!Object.keys(obj).length) { try { fs.unlinkSync(file); } catch { /* none */ } return; }
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + '\n');
-  fs.renameSync(tmp, file);
+  replaceFile(file, JSON.stringify(obj, null, 2) + '\n');
 }
 const loadHeld = (home) => loadJson(heldFile(home));
 const saveHeld = (home, held) => saveJson(heldFile(home), held);
@@ -297,11 +294,10 @@ const loadSeen = (home) => (fs.existsSync(seenFile(home)) ? loadJson(seenFile(ho
 // (written even when empty: a missing seen.json means "the first time", when what's there is taken as the user's.
 // With no mods yet (a new install, the last mod deleted) saveJson would remove it, and the next mod to arrive
 // from outside a run, whatever it can do, would be that first time's and never held.)
-function saveSeen(home, seen) {
-  const file = seenFile(home);
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(seen, null, 2) + '\n');
-  fs.renameSync(tmp, file);
+// (Two helpers in one home write it at once when two browsers start together: replaceFile, so each write is
+// whole and a Windows rename that meets the other's fails for a moment, then goes through. `opts`: tests.)
+function saveSeen(home, seen, opts) {
+  replaceFile(seenFile(home), JSON.stringify(seen, null, 2) + '\n', opts);
 }
 
 // What's allowed for a mod: {keys: Set, lines: Map key -> Set of line hashes}, from allowed.json and, for
@@ -581,9 +577,7 @@ function rejectHeld(ws, id, hash = null) {
   let restored;
   if (before !== null) {
     try { history.writeEntry(ws, site, rest.join('/'), fs.readFileSync(file)); } catch { /* gone already */ }
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, before);
-    fs.renameSync(tmp, file);
+    replaceFile(file, before);
     restored = 'previous';
   } else {
     require('./trash').deleteMod(ws, id);
@@ -663,7 +657,7 @@ function heldOnError(ws, mods, before, error) {
 
 module.exports = {
   heldOnError, everywhere, codeOf, shippedVersion, shippedSiteNeeds,
-  loadHeld, saveHeld, updateHeld, approveHeld, rejectHeld, lastRun, heldFile, allowedFile, seenFile, holdReason,
+  loadHeld, saveHeld, saveSeen, updateHeld, approveHeld, rejectHeld, lastRun, heldFile, allowedFile, seenFile, holdReason,
   needsOf, reviewItems, reviewMod, allowPowers, loadAllowed, powersFor, allowedKeys, recordEdit, loadEdits, editNeeds, editsFile,
   recordSynced, loadSynced, syncedFile, recordSyncedAllowed, loadSyncedAllowed, syncedAllowedFile, allowedOnFor,
 };

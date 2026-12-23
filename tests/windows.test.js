@@ -482,6 +482,27 @@ test('windows pipes: real helpers; the CLI finds the primary through helper.pipe
   assert.match(r.stderr, /helper isn't running/);
 });
 
+test('windows pipes: two helpers started together (Chrome and Edge at login): the other one\'s log names the primary\'s pipe', { timeout: 60000 }, async (t) => {
+  const home = tempDir('wt-');
+  const env = { ...pipeEnv(), TRIF_PRIVATE: path.join(tempDir('wtp-'), 'private') };
+  // (both read helper.pipe before either has written it: the second's workspace knows only the CLI's
+  // name for nobody, trif-none, which its log line named in the VM 12-23)
+  const a = new FakeExtension({ home, env });
+  const b = new FakeExtension({ home, env });
+  t.after(() => Promise.all([a.close(), b.close()]));
+  a.hello({ browser: 'Chrome' });
+  b.hello({ browser: 'Edge' });
+  const marker = pipes.primaryMarker(home);
+  const own = (x) => pipes.readMarker(pipes.ownMarker(home, x.child.pid), { env });
+  await waitFor(() => own(a) && own(b) && pipes.readMarker(marker, { env }), { timeout: 15000, message: 'both helpers' });
+  const primary = pipes.readMarker(marker, { env });
+  const other = own(a) === primary ? b : a;
+  const log = path.join(env.TRIF_PRIVATE, 'helper.log');
+  const line = () => fs.readFileSync(log, 'utf8').split('\n').find((l) => l.includes(`[${other.child.pid}]`) && l.includes('another helper is already serving'));
+  await waitFor(line, { timeout: 10000, message: 'the other helper\'s log line' });
+  assert.ok(line().includes(`serving ${primary} (`), line());
+});
+
 // ------------------------------------------------------------------ path checks
 
 test('windows path checks: backslashes, drive letters and names in any case, \\\\?\\ paths; dot/space endings, streams and devices are outside', () => {
@@ -584,6 +605,53 @@ test('windows processes: taskkill /T for a tree, rundll32 for URLs, renames retr
   assert.throws(() => platform.renameRetry('a', 'b', { platform: 'win32', rename: missing, delayMs: 1 }), /gone/, 'only "in use" errors are retried');
   assert.equal(platform.nodeExeName('win32'), 'node.exe');
   assert.equal(platform.nodeExeName('darwin'), 'node');
+});
+
+test('windows: a whole-file write (seen.json etc.) retries a rename another helper is in the way of, and leaves no .tmp', async () => {
+  const held = require('../helper/lib/held');
+  const dir = tempDir('wr-');
+  const tmps = () => fs.readdirSync(dir).filter((n) => n.endsWith('.tmp'));
+  const busy = () => { const e = new Error('EPERM: operation not permitted, rename'); e.code = 'EPERM'; return e; };
+  // Two helpers start together (Chrome and Edge in one home): the other's seen.json lands while ours is
+  // renamed over it, and Windows refuses our rename for a moment.
+  const ours = { 'x.com/a': { hash: 'ours', lines: {} } };
+  const theirs = { 'x.com/a': { hash: 'theirs', lines: {} } };
+  let n = 0;
+  const racing = (from, to) => {
+    if (++n === 1) { fs.writeFileSync(held.seenFile(dir), JSON.stringify(theirs)); throw busy(); }
+    fs.renameSync(from, to);
+  };
+  held.saveSeen(dir, ours, { platform: 'win32', rename: racing, delayMs: 1 });
+  assert.equal(n, 2, 'retried once');
+  assert.deepEqual(JSON.parse(fs.readFileSync(held.seenFile(dir), 'utf8')), ours, 'the last write, whole');
+  assert.deepEqual(tmps(), [], 'no .tmp left');
+  // Still refused after the retries: the error goes up (the caller logs it), seen.json is the other's whole
+  // version, and our .tmp is taken away.
+  assert.throws(() => held.saveSeen(dir, theirs, { platform: 'win32', rename: () => { throw busy(); }, tries: 3, delayMs: 1 }), /EPERM/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(held.seenFile(dir), 'utf8')), ours);
+  assert.deepEqual(tmps(), []);
+  // Not an "in use" error: no retries, and no .tmp either.
+  const gone = () => { const e = new Error('gone'); e.code = 'ENOENT'; throw e; };
+  assert.throws(() => platform.replaceFile(path.join(dir, 'x.json'), '{}', { platform: 'win32', rename: gone }), /gone/);
+  assert.deepEqual(tmps(), []);
+  // Real processes writing at once (here, a plain rename): every read is whole, nothing left behind.
+  const script = `const h = require(${JSON.stringify(require.resolve('../helper/lib/held'))});
+    for (let i = 0; i < 100; i++) h.saveSeen(process.argv[1], { ['x.com/' + process.pid]: { hash: String(i), lines: {} } });`;
+  const writers = [0, 1, 2].map(() => new Promise((resolve) => {
+    require('child_process').execFile(process.execPath, ['-e', script, dir], (err) => resolve(err));
+  }));
+  let reads = 0;
+  let done = false;
+  Promise.all(writers).then(() => { done = true; });
+  while (!done) {
+    const text = fs.readFileSync(held.seenFile(dir), 'utf8');
+    assert.doesNotThrow(() => JSON.parse(text), text);
+    reads++;
+    await new Promise((r) => setImmediate(r));
+  }
+  for (const err of await Promise.all(writers)) assert.equal(err, null);
+  assert.ok(reads > 0);
+  assert.deepEqual(tmps(), []);
 });
 
 test('windows agents: found by extension, a real .exe before an npm .cmd', () => {

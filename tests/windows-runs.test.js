@@ -15,6 +15,9 @@ const { tempDir, privDir, waitFor, testEnv, windowsShims } = require('./fake-ext
 // (never the computer's own agents: setup and the agents' list look along PATH)
 process.env.PATH = testEnv(tempDir('wq-')).PATH;
 if (process.env.TRIF_DEFAULT_AGENT_DIRS === undefined) process.env.TRIF_DEFAULT_AGENT_DIRS = '';
+// (how long after a run ends, or is stopped, the helper makes sure of it: runs.js KILL_GRACE_MS)
+const KILL_GRACE = 300;
+process.env.TRIF_AGENT_KILL_GRACE_MS = String(KILL_GRACE);
 const fence = require('../helper/lib/win/fence');
 const mcp = require('../helper/mcp');
 const claude = require('../helper/lib/agents/claude');
@@ -350,6 +353,72 @@ test('a run on Windows (stand-ins for the launcher and the agent): fenced before
     assert.equal(fs.readFileSync(path.join(home, 'sites', 'example.com', 'made.js'), 'utf8'), '// made by the run\n');
     await waitFor(() => !fs.existsSync(path.join(home, 'boxes', `${runId}.agent`)), { message: 'the run\'s own folder to go' });
   } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+});
+
+// Windows gives an ended program's id to another one that starts, sometimes at once. A taskkill of an id whose
+// program has ended would end whatever has it now: another chat's agent ("Claude Code exited with code 1 without
+// finishing"), or any program of the user's.
+test('a run on Windows that has ended, by itself or stopped: no taskkill of its process id, which another program may have by then', async () => {
+  const home = tempDir('wk-');
+  const bin = path.join(home, 'fakebin');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(path.join(home, 'sites'));
+  fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('2.1.999 (Claude Code)'); process.exit(0); }
+const prompt = require('fs').readFileSync(0, 'utf8');
+const say = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+say({ type: 'system', subtype: 'init', session_id: 's1', cwd: process.cwd(), tools: [] });
+say({ type: 'assistant', message: { content: [{ type: 'text', text: 'Working' }] } });
+if (prompt.includes('WAIT')) setInterval(() => {}, 1000);
+else say({ type: 'result', subtype: 'success', is_error: false, result: 'Done.', session_id: 's1', total_cost_usd: 0 });
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(privDir(home), 'config.json'), JSON.stringify({ env: { PATH: bin } }));
+  windowsShims(home);
+  const saved = { ...process.env };
+  Object.assign(process.env, { TRIF_FENCE_BIN: FAKE_FENCE, TRIF_BOX_ROOT: path.join(home, 'boxes'), TRIF_KEYCHAIN_BIN: path.join(home, 'no-keychain', 'security'), TRIF_CLAUDE_MANAGED_DIR: path.join(home, 'no-managed'), TRIF_CODEX_MANAGED_DIR: path.join(home, 'no-managed') });
+  let runs = null;
+  try {
+    const events = [];
+    const started = []; // the runs' processes, oldest first
+    const stale = []; // taskkills of one that had ended
+    const end = (pid) => {
+      if (process.platform === 'win32') spawnSync(path.join(process.env.SystemRoot, 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F']);
+      else { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+    };
+    // (a stand-in for taskkill: the id of a process that has ended is the newest run's by now)
+    const taskkill = (file, args) => {
+      const pid = Number(args[args.indexOf('/PID') + 1]);
+      const child = started.find((c) => c.pid === pid);
+      const newest = started[started.length - 1];
+      if (child.exitCode === null && child.signalCode === null) end(pid);
+      else { stale.push(pid); if (newest !== child) end(newest.pid); }
+      return { status: 0 };
+    };
+    runs = new Runs({ getWorkspace: () => P.workspace(home), platform: 'win32', taskkill, onEvent: (id, e) => events.push({ id, ...e }) });
+    const of = (id, kind) => events.find((e) => e.id === id && e.kind === kind);
+    const start = async (prompt, site) => {
+      const { runId } = runs.start({ agent: 'claude', prompt, site, url: `https://${site}/` });
+      const run = runs.runs.get(runId);
+      await waitFor(() => { if (run.child && !started.includes(run.child)) started.push(run.child); return of(runId, 'text'); }, { timeout: 60000, interval: 2, message: `the agent to say something (${prompt})` });
+      return runId;
+    };
+    const ended = (id) => waitFor(() => of(id, 'done'), { timeout: 30000, message: 'the run to end' });
+
+    assert.equal((await ended(await start('one', 'a.example'))).ok, true);
+    const stopped = await start('WAIT to be stopped', 'b.example');
+    runs.stop(stopped);
+    assert.equal((await ended(stopped)).stopped, true);
+    const last = await start('WAIT', 'c.example');
+    await new Promise((r) => setTimeout(r, 2 * KILL_GRACE)); // (past the last kill the two before could still plan)
+    assert.deepEqual(events.filter((e) => e.id === last && (e.kind === 'error' || e.kind === 'done')), [], 'the run that goes on is left alone');
+    assert.deepEqual(stale, [], 'no taskkill of an ended process');
+    runs.stop(last);
+    assert.equal((await ended(last)).stopped, true, 'and Stop still ends it');
+  } finally {
+    await runs?.stopAll(300);
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
   }

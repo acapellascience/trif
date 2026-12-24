@@ -224,7 +224,7 @@ class Logins {
     for (const name of ['stdout', 'stderr']) {
       if (login.bufs[name].trim()) { const l = login.bufs[name]; login.bufs[name] = ''; this._onLine(login, l); }
     }
-    if (login.child && login.child.pid && !login.cancelled) killTree({ pid: login.child.pid, kill() { /* gone */ } }, 'SIGTERM', { platform: this.platform });
+    if (login.child && login.child.pid && !login.cancelled) killTree(login.child, 'SIGTERM', { platform: this.platform }); // (what it left in its group; on Windows nothing)
     if (this.current === login) this.current = null;
     const { adapter } = login;
     agents.forgetLoginStatus(adapter.id);

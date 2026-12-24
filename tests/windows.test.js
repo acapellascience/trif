@@ -588,6 +588,10 @@ test('windows processes: taskkill /T for a tree, rundll32 for URLs, renames retr
   assert.equal(killed, 1);
   platform.killTree({ pid: undefined, kill() {} }, 'SIGTERM', { platform: 'win32', run });
   assert.equal(calls.length, 0, 'nothing started: nothing to kill');
+  for (const over of [{ exitCode: 0, signalCode: null }, { exitCode: null, signalCode: 'SIGTERM' }]) platform.killTree({ pid: 1234, ...over, kill: () => { killed++; } }, 'SIGKILL', { platform: 'win32', run });
+  assert.deepEqual([calls.length, killed], [0, 1], 'one that has ended: its id may be another program\'s now');
+  platform.killTree({ pid: 1234, exitCode: null, signalCode: null, kill() {} }, 'SIGKILL', { platform: 'win32', run });
+  assert.equal(calls.splice(0).length, 1, 'one still running');
   assert.ok(platform.openUrl('https://timsrobot.com/report#a=1&b=2', { platform: 'win32', run, env: { SystemRoot: 'C:\\Windows' } }));
   assert.deepEqual(calls.pop(), ['C:\\Windows\\System32\\rundll32.exe', 'url.dll,FileProtocolHandler', 'https://timsrobot.com/report#a=1&b=2']);
   assert.ok(platform.openUrl('https://x', { platform: 'darwin', run }));

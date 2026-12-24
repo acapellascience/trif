@@ -630,9 +630,10 @@ class Runs {
    * withoutSandbox: the user's consent to run an agent without TRIF's sandbox (withoutsandbox.js):
    * {allowed(agentId), consents(), guard(before)}. Without it, no agent may.
    */
-  constructor({ getWorkspace, logger, onEvent, onRequest, withoutSandbox, onStaged, platform = process.platform }) {
+  constructor({ getWorkspace, logger, onEvent, onRequest, withoutSandbox, onStaged, platform = process.platform, taskkill }) {
     this.getWorkspace = getWorkspace;
     this.platform = platform;
+    this.taskkill = taskkill; // (tests: what runs taskkill.exe on Windows, platform.js killTree)
     this.withoutSandbox = withoutSandbox || { allowed: () => false, consents: () => ({}), guard: () => [] };
     this.logger = logger || { info() {}, warn() {}, error() {}, debug() {} };
     this.onEvent = onEvent || (() => {});
@@ -1259,7 +1260,7 @@ class Runs {
   _kill(run, graceMs = KILL_GRACE_MS) {
     const child = run.child;
     if (!child || run.finished || child.exitCode !== null || child.signalCode !== null) return;
-    const sig = (s) => killTree(child, s, { platform: this.platform });
+    const sig = (s) => killTree(child, s, { platform: this.platform, run: this.taskkill });
     sig('SIGTERM');
     setTimeout(() => sig('SIGKILL'), graceMs).unref(); // the group may outlive its leader
   }
@@ -1291,11 +1292,12 @@ class Runs {
     if (run.remote) removeRemoteFiles(run);
     // Leftover processes of a finished run (backgrounded by a tool) go too, by force after a moment. (Not
     // every one: Claude Code starts each command in a session of its own, and any can leave the group. What
-    // they write lands in the run's working folder, which nothing reads any more.)
+    // they write lands in the run's working folder, which nothing reads any more. On Windows, which has no
+    // groups, nothing: the process has ended, and its id may be another program's by now, killTree.)
     if (run.child && run.child.pid && !run.stopped) {
-      const group = { pid: run.child.pid, kill() { /* the leader is gone: only its group is left */ } };
-      killTree(group, 'SIGTERM', { platform: this.platform });
-      setTimeout(() => killTree(group, 'SIGKILL', { platform: this.platform }), KILL_GRACE_MS).unref();
+      const { child } = run;
+      killTree(child, 'SIGTERM', { platform: this.platform, run: this.taskkill });
+      setTimeout(() => killTree(child, 'SIGKILL', { platform: this.platform, run: this.taskkill }), KILL_GRACE_MS).unref();
     }
 
     let changedFiles = [];

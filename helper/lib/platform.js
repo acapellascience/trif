@@ -77,11 +77,15 @@ function spawnable(file, args = [], { platform = process.platform, env = process
 /**
  * Stop `child` and what it started. macOS/Linux: the agent was spawned in a process group of its own
  * (detached), so the signal goes to the group (-pid), else to the child alone. Windows has no process
- * groups or signals: `taskkill /T` ends the child and its children (forcefully, whatever the signal).
+ * groups or signals: `taskkill /T` ends the child and its children (forcefully, whatever the signal). Only
+ * while the child runs: once it has ended, Windows may give its id to any program that starts, and taskkill
+ * would end that one, whoever's it is (and taskkill finds no children by the id of a program that's gone).
  */
 function killTree(child, signal = 'SIGTERM', { platform = process.platform, run = spawnSync, env = process.env } = {}) {
   if (!child || !child.pid) return;
   if (isWindows(platform)) {
+    // (Node holds the process open, and so its id, until it sets one of these)
+    if ((child.exitCode ?? null) !== null || (child.signalCode ?? null) !== null) return;
     try {
       run(systemExe('taskkill.exe', env), ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 });
     } catch { /* gone */ }

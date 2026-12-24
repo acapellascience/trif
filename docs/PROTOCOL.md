@@ -837,7 +837,8 @@ unchanged.
   WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -EncodedCommand …`): the request,
   key included as hex, goes on its stdin as one JSON line, the key comes back as hex on stdout; never in
   argv or the environment. At most 2560 bytes (a generic credential's limit).
-- **Processes**: no process groups or signals. `platform.js` `killTree` uses `taskkill /PID <pid> /T /F`;
+- **Processes**: no process groups or signals. `platform.js` `killTree` uses `taskkill /PID <pid> /T /F`,
+  never once the process has ended (Windows gives its id to another program);
   every spawn the helper makes passes `windowsHide`; the helper ends when the browser closes its stdin.
   URLs open through `rundll32 url.dll,FileProtocolHandler`; updates unpack with System32's `tar.exe`;
   swapping `~\.trif\app` retries a rename for a moment when a file in it is open (antivirus, indexer).

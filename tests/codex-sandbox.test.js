@@ -243,13 +243,16 @@ test('helper: agent.withoutSandbox is refused from the socket (the terminal, `tr
   const box = path.join(home, 'boxes', runId);
   for (let i = 0; i < 500 && !fs.existsSync(box); i++) await new Promise((res) => setTimeout(res, 20));
   assert.ok(fs.existsSync(box), 'the run has a mailbox');
-  consent.setAllowed(home, 'codex', false);
   fs.writeFileSync(path.join(box, 'q1.req'), JSON.stringify({ id: 'q1', cmd: 'agent.withoutSandbox', args: { agent: 'claude', allow: true } }));
   let res = null;
   for (let i = 0; i < 500 && !res; i++) { try { res = JSON.parse(fs.readFileSync(path.join(box, 'q1.res'), 'utf8')); } catch { await new Promise((r) => setTimeout(r, 20)); } }
   assert.ok(res, 'answered');
   assert.equal(res.ok, false);
   assert.match(res.error, /only a click in TRIF's side panel/);
+  assert.deepEqual(Object.keys(config(home).withoutSandbox), ['codex'], 'only the consent given above');
+  // (Taken back only now: without it the run is stopped as soon as Codex says its settings, and a stopped run's
+  // mailbox isn't answered.)
+  consent.setAllowed(home, 'codex', false);
   await waitDone(ext, runId);
   assert.equal(config(home).withoutSandbox, undefined, 'nothing stored by any of them');
   // A bad agent or value from the panel: refused too, nothing stored.

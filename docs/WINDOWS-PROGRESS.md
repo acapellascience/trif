@@ -739,6 +739,34 @@ over SSH (elevated). Logs in the VM's home folder; details in loop-prompts/WINDO
   writing (`phone-link-agent.js` phoneCalls), a race of its own, not fixed.
 - **To confirm on CI**: several `windows` runs in a row without these.
 
+### The VM check of the 12-23/24 fixes (12-24)
+
+`windows` c696980e, UTM VM, Windows 11 ARM64, Node 26.15, over SSH (elevated). Old code = af68244a, run the same way.
+
+- **Unit tests, one complete run** (`--test-concurrency=1`; c696980e plus the agent-tools test fix below): 1432
+  tests, 1200 pass, 3 fail, 229 skipped, 18.4 min. Two are report.test.js's (the VM's user is named `trif`). The
+  third, windows.test.js "a whole-file write … leaves no .tmp", failed every time (8 of 8, alone too; it passes on
+  CI): the test's reader reopened seen.json without end, and Windows refuses a rename over an open file past
+  `replaceFile`'s ~2 s of retries. Measured there: 1, 2 or 3 writers with no reader, and 2 writers with a read
+  every 50 ms, had 0 failed writes (longest 445 ms); one writer against the endless reader had 1 in 15. The
+  reader now pauses 20 ms: 10 of 10, and the file 26 of 26. The whole suite wasn't run again after that.
+- **Two helpers in one home**: 10 rounds of two FakeExtension helpers, 8 mods each, all changed 3 times: no ERROR,
+  no .tmp, the second's line names `\\.\pipe\trif-<hex>`, the primary's, 10 of 10. Old code: `trif-none` 10 of 10,
+  2 EPERM errors and 2 .tmp left. Chrome for Testing 159 and Edge 159 started together, headless: the same, passed.
+- **No taskkill of an ended run**: `Runs` with a stand-in agent and the real taskkill.exe: 5 runs that ended by
+  themselves, 0 taskkills; 3 stopped, 1 each, while running, and the agent's child process went too. Old code: 13
+  of its 16 taskkills were of ended processes. (An id really being reused wasn't seen, only the stray calls. The
+  sign-in path, logins.js, wasn't run here.)
+- **agent-tools.test.js "claude: a run has exactly TRIF's tools"** no longer has the spawn error, but failed: with no
+  `fence` the command had the Mac's sandbox settings, and Claude Code ended after 1.5 s ("sandbox required but
+  unavailable") while the test waited 60 s. The test now asks for a Windows run (Read, Edit, Write, Glob, Grep,
+  mcp__trif__trif: exactly those) and fails at once if Claude Code ends. Passes in the VM and on the Mac.
+- **windows-browser.js**, Chrome for Testing 159: 19 PASS in 31 s. The slow start wasn't met, so the longer wait and
+  its message weren't seen. It left its temp folder behind once.
+- **windows-managed-probe.js --admin** without `--claude`: 11 of 11 true; it names npm's claude.exe; nothing left.
+- The first full run was cut off at 8 min (539 results) when macOS quit UTM, with 33 GB free on the Mac: its cache
+  purge comes about every 31 min whatever the free space (loop-prompts/WINDOWS-VM.md).
+
 ### Before a Windows release
 
 1. **History before pushing: done (12-03, Tim: flatten).** The two merges are now one commit, d98463c, whose
@@ -754,7 +782,7 @@ over SSH (elevated). Logs in the VM's home folder; details in loop-prompts/WINDO
    user being named `trif`; 230 skipped); the plain org-settings probe done (VERDICT all true, but elevated:
    see below). **12-23 (af68244a)**: the `--admin` probe, `windows-clean-machine.js --safe`, and
    `windows-browser.js` in Chrome for Testing and Edge all passed (above); a second full unit run was cut
-   off. What's left by hand: loop-prompts/WINDOWS-VM.md "Tim's pass (12-17)".
+   off. **12-24 (c696980e)**: one complete unit run and the 12-23/24 fixes checked (above). What's left by hand: loop-prompts/WINDOWS-VM.md "Tim's pass (12-17)".
 4. **CI on Windows: done (12-17).** windows.yml (Node 18 and 22, smoke, clean-machine, the browser in
    Chrome and Edge), windows-fence.yml and tests.yml all green at 9ca943f0 (run 50142425562, 50142425378,
    50142425260). `windows` then failed now and then on one unit test (af68244a's run 50155705895 the first):

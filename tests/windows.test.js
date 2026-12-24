@@ -651,7 +651,9 @@ test('windows: a whole-file write (seen.json etc.) retries a rename another help
     const text = fs.readFileSync(held.seenFile(dir), 'utf8');
     assert.doesNotThrow(() => JSON.parse(text), text);
     reads++;
-    await new Promise((r) => setImmediate(r));
+    // (a pause: Windows refuses a rename over a file someone has open, and a reader that opens it again at once,
+    // without end, keeps it so past the ~2 s of retries: every run in the VM, 12-24. No helper reads like that.)
+    await new Promise((r) => setTimeout(r, 20));
   }
   for (const err of await Promise.all(writers)) assert.equal(err, null);
   assert.ok(reads > 0);

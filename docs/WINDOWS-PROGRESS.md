@@ -626,7 +626,7 @@ Tim (12-03): "let's merge what we've done into windows". Local only, **never pus
   0.4.0 guard tests that pair a phone through the stand-in keychain (`phone-link`), `preflight-fail-closed`
   (`fake-agent`), and the guide-edited-in-place test, which uses `/bin/cp -p` and `/usr/bin/touch -r` (new
   reason `posix-tools`). Node 22's one other failure, extension.test.js's single-page-site test, looked like
-  a timing flake (it passed on Node 18 in the same run).
+  a timing flake (it passed on Node 18 in the same run; explained 12-24, below).
 
 ### Merge of main and a VM pass (12-17)
 
@@ -710,6 +710,35 @@ over SSH (elevated). Logs in the VM's home folder; details in loop-prompts/WINDO
   claude.cmd, the exe npm put beside it (`node_modules\@anthropic-ai\claude-code\bin\claude.exe`). **VM**:
   run `--admin` without `--claude`; its "claude.exe" line should name that exe.
 
+### CI's now-and-then unit failures (12-24, on the Mac; not pushed or run on Windows yet)
+
+`windows` failed at af68244a (12-17; only docs changed since 9ca943f0, which was green), abbb08f8 and ce886146
+(twice), one test each time. Two causes:
+
+- **extension.test.js, the two "mods that break" tests: the test harness, not TRIF.** Each test imports its own
+  copy of background.js, and a copy went on after its test: the looks it plans 3 and 9 s after a page load came
+  in the middle of a later test, on that test's chrome mock. The 3 s look took the page's error before the
+  test's own copy read it (the empty list); the 9 s one saved its own empty `modHealth` over the test's
+  ("reading 'pages'"). How fast the runner was decided which test it met: in the failing CI logs the times of
+  the tests put those looks there. Both fail on demand on the Mac with the start of the test held up to that
+  moment. In a browser there's one service worker, and it ends with its timers. `loadBackground`'s `restore()`
+  now ends its copy (timers, listeners); none of the 252 timers that fired late before does now. Very likely
+  also the 12-04 failure and the macOS one of 12-17 above.
+- **agents.test.js "was stopped after": not the time limit, a stray `taskkill`, in the helper.** A run at its
+  limit says so before it's ended, so it can't come out as "exited with code 1 without finishing". But the
+  helper ran `taskkill /PID <pid> /T /F` as a run ended and again 3 s later (400 ms in the tests), after the
+  process was gone, and once more after a Stop. Windows gives a free id to the next program that starts, so
+  that could end another chat's agent, or any program of the user's. Exit code 1 with nothing on stderr is what
+  taskkill leaves, and the stand-in agent has no such way out; that this is what happened on the runner is
+  inferred (the log has no process ids). `killTree` no longer touches a process that has ended, on Windows;
+  test in windows-runs.test.js (with the id reused by a stand-in taskkill, the other run ends with that error
+  without the fix). macOS and Linux as before (process groups).
+- Tests on the Mac: both files ten times (251 tests each time), 0 failures. `npm test` once, on a busy Mac: 1389
+  pass, 1 fail, 1 file over its 180 s, 37 skipped; both pass alone, and neither is about what changed here.
+  guards-phone.test.js takes 92 s by itself; phone-link-e2e.test.js read a call file the stand-in agent was still
+  writing (`phone-link-agent.js` phoneCalls), a race of its own, not fixed.
+- **To confirm on CI**: several `windows` runs in a row without these.
+
 ### Before a Windows release
 
 1. **History before pushing: done (12-03, Tim: flatten).** The two merges are now one commit, d98463c, whose
@@ -728,7 +757,8 @@ over SSH (elevated). Logs in the VM's home folder; details in loop-prompts/WINDO
    off. What's left by hand: loop-prompts/WINDOWS-VM.md "Tim's pass (12-17)".
 4. **CI on Windows: done (12-17).** windows.yml (Node 18 and 22, smoke, clean-machine, the browser in
    Chrome and Edge), windows-fence.yml and tests.yml all green at 9ca943f0 (run 50142425562, 50142425378,
-   50142425260).
+   50142425260). `windows` then failed now and then on one unit test (af68244a's run 50155705895 the first):
+   12-24 above.
 5. What's new in 0.4.0, checked for Windows:
    - **The phone link and sync**: the Windows announcer (trif-dnssd.exe, the same `_trif._tcp` record) and the
      firewall note came with the merge unchanged; 0.4.0's later phone-link changes (sync caps, the approval

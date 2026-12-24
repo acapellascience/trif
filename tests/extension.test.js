@@ -874,6 +874,33 @@ function mockPort(name) {
 }
 
 let bgCount = 0;
+// One background at a time, as in a browser: a service worker that ended is gone, its timers with it. Here each
+// copy of background.js would go on: the looks it plans 3 and 9 s after a page load (scheduleHealth) came in the
+// middle of a later test, on whose chrome mock (the global one) they took the page's errors or saved their own
+// modHealth over the test's; which test depended on how fast the computer was (seen on GitHub's Windows
+// runners). So loadBackground's restore() ends its copy (as does the next loadBackground): its listeners go, and
+// so do the timers set while it was the one running, or by it later (work it still had in hand).
+let runningBg = null; // {n, timers: Set, mock}
+const endedBgs = new Set();
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...args) => {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 50;
+  const by = /background\.js\?instance=(\d+)/.exec(new Error().stack);
+  Error.stackTraceLimit = limit;
+  if (by && endedBgs.has(Number(by[1]))) return undefined;
+  const timer = realSetTimeout(fn, ms, ...args);
+  runningBg?.timers.add(timer);
+  return timer;
+};
+function endBackground(bg) {
+  if (!bg || endedBgs.has(bg.n)) return;
+  endedBgs.add(bg.n);
+  for (const t of bg.timers) clearTimeout(t);
+  const quiet = (o) => { for (const v of Object.values(o)) if (v && typeof v === 'object') { if (Array.isArray(v.fns) && v.addListener) v.fns.length = 0; else if (Object.getPrototypeOf(v) === Object.prototype) quiet(v); } };
+  quiet(bg.mock);
+  if (runningBg === bg) runningBg = null;
+}
 // TRIF is on for the test sites unless a test says otherwise (storage.sitesOn), or migrate: true
 // leaves sitesOn out, as for someone updating from before sites had to be turned on.
 const TEST_SITES_ON = ['example.com', 'x.com', 'y.com', 'z.com'];
@@ -957,11 +984,14 @@ async function loadBackground({ storage = {}, tabs = [], migrate = false, safari
     commands: { shortcut: 'Alt+Shift+S', onCommand: chromeEvent(), async getAll() { return [{ name: '_execute_action', shortcut: '' }, { name: 'see-tab', shortcut: chromeMock.commands.shortcut }]; } },
     ...(permissions ? { permissions: perms } : {}),
   };
+  endBackground(runningBg);
+  await settle(); // (what the one before had in hand ends on its own mock)
   globalThis.chrome = chromeMock;
+  const self = runningBg = { n: ++bgCount, timers: new Set(), mock: chromeMock };
   Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Chrome/156.0.0.0' }, configurable: true, writable: true });
   const realConsole = { warn: console.warn, error: console.error, log: console.log };
   Object.assign(console, quietConsole);
-  await import(`../extension/background.js?instance=${++bgCount}`);
+  await import(`../extension/background.js?instance=${self.n}`);
   await settle(20);
   const native = natives[0];
   native.emit = (m) => native.onMessage.emit(m);
@@ -982,7 +1012,7 @@ async function loadBackground({ storage = {}, tabs = [], migrate = false, safari
     };
     return p;
   };
-  const restore = () => Object.assign(console, realConsole);
+  const restore = () => { endBackground(self); Object.assign(console, realConsole); };
   /** Send a native request like the helper does for a CLI page command; resolves the response. */
   native.call = async (cmd, args = {}) => {
     const id = `h-${Math.random()}`;

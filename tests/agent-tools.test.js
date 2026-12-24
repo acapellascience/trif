@@ -43,10 +43,16 @@ test('claude: a run has exactly TRIF\'s tools', { skip: !claudeBin && 'Claude Co
   const { root, limits } = fakeLimits();
   const agentDir = path.join(root, 'agent');
   fs.mkdirSync(agentDir);
-  const c = claude.command({ bin: claudeBin, prompt: 'hi', agentDir, ...limits });
+  // (Windows: what runs.js gives a run there, a `fence`: no Bash, and the `trif` tool from helper/mcp.js, which
+  // nothing calls here. Without it the command asks for the Mac's sandbox, and Claude Code won't start.)
+  const win = process.platform === 'win32';
+  const mcpConfig = path.join(agentDir, 'trif-tool.json');
+  if (win) fs.writeFileSync(mcpConfig, JSON.stringify({ launcher: { file: process.execPath }, spec: 'none', node: process.execPath, cli: 'none' }));
+  const fence = win ? { mcp: { command: process.execPath, args: [path.join(__dirname, '..', 'helper', 'mcp.js'), mcpConfig] } } : null;
+  const c = claude.command({ bin: claudeBin, prompt: 'hi', agentDir, fence, ...limits });
   for (const f of c.files) fs.writeFileSync(f.path, f.content);
   // (Windows: what a program there needs to start at all, from this process's own)
-  const winEnv = process.platform === 'win32' ? Object.fromEntries(['SystemRoot', 'SYSTEMROOT', 'windir', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
+  const winEnv = win ? Object.fromEntries(['SystemRoot', 'SYSTEMROOT', 'windir', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
     .filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])) : {};
   const env = { ...winEnv, HOME: os.homedir(), USER: os.userInfo().username, PATH: dirs().join(path.delimiter), TERM: 'dumb',
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', ANTHROPIC_API_KEY: 'placeholder' }; // a closed port: no model
@@ -67,9 +73,10 @@ test('claude: a run has exactly TRIF\'s tools', { skip: !claudeBin && 'Claude Co
         if (m.type === 'system' && m.subtype === 'init') { clearTimeout(timer); stop(); resolve(m.tools); return; }
       }
     });
+    child.on('close', (code) => { clearTimeout(timer); reject(new Error(`Claude Code ended (${code}) without an init message`)); });
     child.stdin.end('hi');
   });
-  assert.deepEqual([...tools].sort(), [...claude.tools].sort());
+  assert.deepEqual([...tools].sort(), (win ? [...claude.tools.filter((t) => t !== 'Bash'), claude.TRIF_TOOL] : [...claude.tools]).sort());
 });
 
 const codexBin = findExecutable('codex', dirs());
